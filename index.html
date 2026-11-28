@@ -109,7 +109,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='3.3';
+const APP_VERSION='3.4';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -231,9 +231,9 @@ async function callModel(model,parts,schema,extra={}){
   return txt;
 }
 const quotaErr=e=>e.status===429||/RESOURCE_EXHAUSTED|quota|rate limit|exceeded/i.test(e.code+' '+e.message);
-const overErr=e=>!quotaErr(e)&&([500,502,503,504].includes(e.status)||/UNAVAILABLE|overload|high demand|try again/i.test(e.code+' '+e.message));
+const overErr=e=>!quotaErr(e)&&(e.status===0||[500,502,503,504].includes(e.status)||/UNAVAILABLE|overload|high demand|try again/i.test(e.code+' '+e.message));
 const busyErr=e=>quotaErr(e)||overErr(e);
-const whyErr=e=>quotaErr(e)?'quota atteint':overErr(e)?'surchargé':(e.status===404||/no longer available|not found/i.test(e.message))?'modèle indisponible':(e.status===400?'refusée par Google ('+e.message+')':(e.message||'erreur'));
+const whyErr=e=>quotaErr(e)?'quota atteint':e.status===0?'connexion coupée':overErr(e)?'surchargé':(e.status===404||/no longer available|not found/i.test(e.message))?'modèle indisponible':(e.status===400?'refusée par Google ('+e.message+')':(e.message||'erreur'));
 const goneErr=e=>e.status===404||/no longer available|not found|not supported/i.test(e.message);
 /* Liste des modèles Gemini de ton compte qui savent lire une image (mise en cache 1 jour). */
 async function fallbackModels(main,max=4){
@@ -257,12 +257,12 @@ async function gemini(parts,json=SCHEMA,extra={}){
   if(!getKey())throw new Error('Ajoute ta clé Gemini dans Réglages');
   const main=getModel();const tries=[];let last;
   if(extra.single){try{return await callModel(main,parts,json,extra)}catch(e){e.why=whyErr(e);throw e}}
-  const why=e=>quotaErr(e)?'quota atteint':overErr(e)?'surchargé':goneErr(e)?'indisponible':(e.message||'erreur');
+  const why=e=>quotaErr(e)?'quota atteint':e.status===0?'connexion coupée':overErr(e)?'surchargé':goneErr(e)?'indisponible':(e.message||'erreur');
   for(let a=0;a<3;a++){
     try{return await callModel(main,parts,json,extra)}
     catch(e){last=e;if(goneErr(e)||quotaErr(e)){tries.push([main,why(e)]);break}
       if(!overErr(e))throw e;
-      if(a<2){gemStatus(`Gemini surchargé, nouvel essai (${a+2}/3)…`);await sleep(1500*(a+1))}else tries.push([main,why(e)])}
+      if(a<2){gemStatus(`${e.status===0?'Connexion coupée':'Gemini surchargé'}, nouvel essai (${a+2}/3)…`);await sleep(1500*(a+1))}else tries.push([main,why(e)])}
   }
   for(const m of await fallbackModels(main)){
     gemStatus(`${tries.length?main+' : '+tries[0][1]+' → ':''}essai avec ${m}…`);
@@ -274,6 +274,7 @@ async function gemini(parts,json=SCHEMA,extra={}){
   const detail=tries.map(t=>t[0]+' : '+t[1]).join(' · ');
   let msg;
   if(allQuota||anyQuota)msg=`Quota gratuit de ta clé Gemini atteint (limite par minute ou par jour). Attends une minute ; si ça persiste, la limite du jour est atteinte : réessaie demain ou active la facturation dans Google AI Studio. Détail : ${detail}`;
+  else if(last&&last.status===0)msg=`Connexion à Gemini coupée à chaque essai. Garde l'app ouverte au premier plan pendant la génération, vérifie ton réseau (Wi-Fi/4G, VPN, bloqueur), puis réessaie. Détail : ${detail}`;
   else if(last&&overErr(last))msg=`Gemini est vraiment saturé en ce moment. Réessaie dans quelques minutes. Détail : ${detail}`;
   else msg=(last?last.message:'Erreur')+(detail?' · '+detail:'');
   const err=new Error(msg);err.status=last?.status;err.quota=anyQuota;throw err;
@@ -753,12 +754,12 @@ function renderVinted(){
       ${!vinted.photos.length&&sel&&thumbs[sel.o.id]?'<p class="hint">Photo de ta fiche utilisée (petite). Pour lire les sous-notes, ajoute une vraie photo.</p>':''}
     </div>
     <button class="btn pri big" id="vGo" data-act="vGenerate" ${vinted.busy||!imgs.length?'disabled':''}>${vinted.busy?'Analyse en cours… (30 s à 1 min)':'✨ Générer l’annonce'}</button>
-    <p class="hint" id="vMsg">${getKey()?'Gemini cherche les ventes récentes sur le web avant de proposer un prix.':'⚠ Ajoute ta clé Gemini dans Réglages.'}</p>
+    <p class="hint" id="vMsg">${getKey()?'Gemini cherche les ventes récentes sur le web avant de proposer un prix. Garde l’app ouverte pendant la génération.':'⚠ Ajoute ta clé Gemini dans Réglages.'}</p>
   </div>
   <div id="vOut">${vinted.err?`<div class="warn" style="border-color:rgba(255,107,107,.6);background:rgba(255,107,107,.08)"><b>Échec de la génération</b><br><span style="font-size:13px">${esc(vinted.err)}</span></div>`:''}${vinted.out?renderVintedOut(vinted.out):''}</div>`;
   $('#vObj').onchange=e=>{vinted.objId=e.target.value;renderVinted()};
   const onFiles=async e=>{const files=[...e.target.files].slice(0,4);if(!files.length)return;
-    try{for(const f of files){if(vinted.photos.length>=4)break;const img=await loadImage(f);vinted.photos.push(resize(img,1600,.88))}}catch(err){toast(err.message)}
+    try{for(const f of files){if(vinted.photos.length>=4)break;const img=await loadImage(f);vinted.photos.push(resize(img,1280,.82))}}catch(err){toast(err.message)}
     renderVinted()};
   $('#vCam').onchange=onFiles;$('#vLib').onchange=onFiles;
 }
@@ -786,7 +787,7 @@ async function vintedGenerate(){
   try{
     gemStatus('1/2 · Recherche des ventes récentes sur le web…');
     try{text=await gemini(parts,null,{tools:[{google_search:{}}],single:true})}
-    catch(e){if(e.status===0)throw e;noWeb=e.why||whyErr(e);lastGround=null;
+    catch(e){noWeb=e.why||whyErr(e);lastGround=null;
       gemStatus(`Recherche web refusée (${noWeb}). 2/2 · Génération sans recherche web…`);
       if(quotaErr(e))await sleep(4000);
       text=await gemini(parts,null)}
