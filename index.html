@@ -109,7 +109,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='3.2';
+const APP_VERSION='3.3';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -233,6 +233,7 @@ async function callModel(model,parts,schema,extra={}){
 const quotaErr=e=>e.status===429||/RESOURCE_EXHAUSTED|quota|rate limit|exceeded/i.test(e.code+' '+e.message);
 const overErr=e=>!quotaErr(e)&&([500,502,503,504].includes(e.status)||/UNAVAILABLE|overload|high demand|try again/i.test(e.code+' '+e.message));
 const busyErr=e=>quotaErr(e)||overErr(e);
+const whyErr=e=>quotaErr(e)?'quota atteint':overErr(e)?'surchargé':(e.status===404||/no longer available|not found/i.test(e.message))?'modèle indisponible':(e.status===400?'refusée par Google ('+e.message+')':(e.message||'erreur'));
 const goneErr=e=>e.status===404||/no longer available|not found|not supported/i.test(e.message);
 /* Liste des modèles Gemini de ton compte qui savent lire une image (mise en cache 1 jour). */
 async function fallbackModels(main,max=4){
@@ -255,6 +256,7 @@ async function fallbackModels(main,max=4){
 async function gemini(parts,json=SCHEMA,extra={}){
   if(!getKey())throw new Error('Ajoute ta clé Gemini dans Réglages');
   const main=getModel();const tries=[];let last;
+  if(extra.single){try{return await callModel(main,parts,json,extra)}catch(e){e.why=whyErr(e);throw e}}
   const why=e=>quotaErr(e)?'quota atteint':overErr(e)?'surchargé':goneErr(e)?'indisponible':(e.message||'erreur');
   for(let a=0;a<3;a++){
     try{return await callModel(main,parts,json,extra)}
@@ -753,7 +755,7 @@ function renderVinted(){
     <button class="btn pri big" id="vGo" data-act="vGenerate" ${vinted.busy||!imgs.length?'disabled':''}>${vinted.busy?'Analyse en cours… (30 s à 1 min)':'✨ Générer l’annonce'}</button>
     <p class="hint" id="vMsg">${getKey()?'Gemini cherche les ventes récentes sur le web avant de proposer un prix.':'⚠ Ajoute ta clé Gemini dans Réglages.'}</p>
   </div>
-  <div id="vOut">${vinted.out?renderVintedOut(vinted.out):''}</div>`;
+  <div id="vOut">${vinted.err?`<div class="warn" style="border-color:rgba(255,107,107,.6);background:rgba(255,107,107,.08)"><b>Échec de la génération</b><br><span style="font-size:13px">${esc(vinted.err)}</span></div>`:''}${vinted.out?renderVintedOut(vinted.out):''}</div>`;
   $('#vObj').onchange=e=>{vinted.objId=e.target.value;renderVinted()};
   const onFiles=async e=>{const files=[...e.target.files].slice(0,4);if(!files.length)return;
     try{for(const f of files){if(vinted.photos.length>=4)break;const img=await loadImage(f);vinted.photos.push(resize(img,1600,.88))}}catch(err){toast(err.message)}
@@ -768,7 +770,7 @@ function renderVintedOut(out){
   html=html.replace(/\u0000B(\d+)\u0000/g,(m,i)=>`<div class="vblock"><pre>${blocks[i]}</pre><button class="btn" data-act="vCopy" data-i="${i}">📋 Copier</button></div>`);
   vinted.blocks=blocks.map(b=>b.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&'));
   const src=(out.sources||[]).slice(0,8);
-  return `<div class="card vout">${out.noWeb?'<div class="warn" style="margin-bottom:10px">⚠ La recherche web n’a pas pu être utilisée : les prix sont des estimations de Gemini, à vérifier.</div>':''}
+  return `<div class="card vout">${out.noWeb?`<div class="warn" style="margin-bottom:10px">⚠ Sans recherche web${typeof out.noWeb==='string'?' (raison : '+esc(out.noWeb)+')':''} : les prix sont des estimations de Gemini, à vérifier sur eBay / Cardmarket.</div>`:''}
     <div class="vtext">${html}</div>
     ${src.length?`<h3>Sources consultées par Gemini</h3>${src.map(s=>`<div class="hint">· <a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title||s.uri)}</a></div>`).join('')}`:''}
     <p class="hint">Généré le ${esc(out.date||'')}${out.model?' avec '+esc(out.model):''}. Vérifie toujours les prix avant de publier.</p></div>`;
@@ -777,21 +779,24 @@ async function vintedGenerate(){
   const sel=allObjects().find(x=>x.o.id===vinted.objId);
   const imgs=vinted.photos.length?vinted.photos:(sel&&thumbs[sel.o.id]?[thumbs[sel.o.id]]:[]);
   if(!imgs.length)return toast('Ajoute au moins une photo');
-  vinted.busy=true;renderVinted();
+  vinted.busy=true;vinted.err=null;renderVinted();
   gemStatus=s=>{const el=$('#vMsg');if(el)el.textContent=s};
   const parts=[{text:VINTED_PROMPT+`\n\nDate du jour : ${new Date().toLocaleDateString('fr-FR')}.`+vintedContext()},...imgs.map(s=>({inline_data:{mime_type:'image/jpeg',data:s.split(',')[1]}}))];
-  let text,noWeb=false;
+  let text,noWeb=null;
   try{
-    try{text=await gemini(parts,null,{tools:[{google_search:{}}]})}
-    catch(e){if(e.status===400||e.quota||/tool|search|grounding/i.test(e.message)){gemStatus('Recherche web indisponible ou quota atteint, essai sans recherche web…');noWeb=true;lastGround=null;text=await gemini(parts,null)}else throw e}
+    gemStatus('1/2 · Recherche des ventes récentes sur le web…');
+    try{text=await gemini(parts,null,{tools:[{google_search:{}}],single:true})}
+    catch(e){if(e.status===0)throw e;noWeb=e.why||whyErr(e);lastGround=null;
+      gemStatus(`Recherche web refusée (${noWeb}). 2/2 · Génération sans recherche web…`);
+      if(quotaErr(e))await sleep(4000);
+      text=await gemini(parts,null)}
     const g=lastGround||{};
     const sources=(g.groundingChunks||[]).map(c=>c.web).filter(Boolean);
     vinted.out={text,sources,noWeb,date:new Date().toLocaleString('fr-FR'),model:lastModel};
     LS.set('vinted_last',JSON.stringify(vinted.out));
-  }catch(err){toast('Erreur Gemini : '+err.message)}
-  finally{vinted.busy=false;renderVinted();const o=$('#vOut');if(o&&vinted.out)o.scrollIntoView({behavior:'smooth'})}
+  }catch(err){vinted.err=(noWeb?`Recherche web refusée (${noWeb}), puis échec sans recherche web : `:'')+err.message}
+  finally{vinted.busy=false;renderVinted();const o=$('#vOut');if(o&&(vinted.out||vinted.err))o.scrollIntoView({behavior:'smooth'})}
 }
-
 /* ---------- Événements ---------- */
 document.addEventListener('click',async e=>{
   const n=e.target.closest('#nav button');if(n){go(n.dataset.v);return}
