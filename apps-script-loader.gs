@@ -12,6 +12,7 @@ const POKETRADE_SRC = 'https://raw.githubusercontent.com/florianbver-boop/poketr
 function chargerPokeTrade_() {
   const cache = CacheService.getScriptCache();
   let code = cache.get('poketrade_code');
+  let raison = '';
   if (!code) {
     try {
       const r = UrlFetchApp.fetch(POKETRADE_SRC + '?t=' + Date.now(), { muteHttpExceptions: true });
@@ -19,11 +20,15 @@ function chargerPokeTrade_() {
         code = r.getContentText();
         cache.put('poketrade_code', code, 300);
         sauverSecours_(code);
-      }
-    } catch (e) {}
+      } else raison = 'GitHub a répondu ' + r.getResponseCode();
+    } catch (e) { raison = String(e); }
     if (!code) code = lireSecours_();
   }
-  if (!code) throw new Error('Code PokeTrade introuvable (GitHub injoignable et pas de copie de secours).');
+  if (!code) {
+    const perm = /permission|autoris|authoriz/i.test(raison);
+    throw new Error('Code PokeTrade introuvable. Raison : ' + (raison || 'inconnue') +
+      (perm ? ' → Dans Apps Script, choisis la fonction « autoriser » en haut, clique sur Exécuter et accepte les autorisations.' : ''));
+  }
   return new Function('__POKETRADE_AUTO', code + '\nreturn { doGet: doGet, doPost: doPost };')(true);
 }
 
@@ -53,6 +58,14 @@ function doGet(e) {
 
 function doPost(e) {
   try { return chargerPokeTrade_().doPost(e); } catch (err) { return erreur_(err); }
+}
+
+/* À exécuter une fois depuis l'éditeur (menu en haut → « autoriser » → Exécuter) si l'app affiche une erreur d'autorisation. */
+function autoriser() {
+  const r = UrlFetchApp.fetch(POKETRADE_SRC, { muteHttpExceptions: true });
+  SpreadsheetApp.getActiveSpreadsheet();
+  CacheService.getScriptCache().remove('poketrade_code');
+  Logger.log('OK : GitHub répond ' + r.getResponseCode() + ', ' + r.getContentText().length + ' caractères. Tu peux retourner dans l’app.');
 }
 
 /* Ne pas supprimer : sert à ce que Google demande les bonnes autorisations (Sheet, verrou). */
