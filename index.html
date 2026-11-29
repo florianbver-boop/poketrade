@@ -115,7 +115,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='3.9';
+const APP_VERSION='4.0';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -660,7 +660,13 @@ function renderSettings(){
       <p class="hint">Ne partage pas cette URL : elle donne accès à ton Sheet.</p>
     </details>
   </div>
-  <div class="card"><h3 style="margin-top:0">2 · Gemini</h3>
+  <div class="card"><h3 style="margin-top:0">2 · Claude (annonces Vinted)</h3>
+    <label>Clé API Claude<input id="ckey" type="password" value="${esc(getCKey())}" placeholder="sk-ant-…"></label>
+    <label>Modèle<select id="cmodel"><option value="claude-sonnet-5-5" ${getCModel()==='claude-sonnet-5-5'?'selected':''}>Claude Sonnet 5.5 (meilleure qualité)</option><option value="claude-haiku-5-5" ${getCModel()==='claude-haiku-5-5'?'selected':''}>Claude Haiku 5.5 (moins cher)</option></select></label>
+    <div class="bar"><button class="btn pri" data-act="saveCKey">Enregistrer et tester</button><span class="hint" id="ckMsg"></span></div>
+    <p class="hint">Clé payante à l’usage : crée-la sur <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a> (Billing pour ajouter du crédit, et fixe une limite de dépense). Gardée uniquement sur cet appareil.</p>
+  </div>
+  <div class="card"><h3 style="margin-top:0">3 · Gemini</h3>
     <label>Clé API Gemini<input id="key" type="password" value="${esc(getKey())}" placeholder="AIza…"></label>
     <label>Modèle<input id="model" value="${esc(getModel())}" list="modelList"></label><datalist id="modelList"></datalist>
     <p class="hint" id="modelHint">Si un modèle affiche « quota atteint », essaie-en un autre de la liste (ex. une version « lite »).</p>
@@ -802,7 +808,26 @@ function renderVinted(){
     :(()=>{const ready=objs.map(x=>({x,a:annoncesOf(x.o.id)[0]})).filter(r=>r.a);
       return ready.length?`<p class="hint" style="margin:0 0 6px">${ready.length} annonce${ready.length>1?'s':''} prête${ready.length>1?'s':''} à publier :</p>${ready.map(r=>annonceQuick(r.x,r.a)).join('')}<h3>Nouvelle annonce</h3>`:''})()}
   <div class="card">
-    <h3 style="margin-top:0">Avec Claude <span class="mut" style="text-transform:none;letter-spacing:0">· recommandé</span></h3>
+    <h3 style="margin-top:0">✨ Générer directement <span class="mut" style="text-transform:none;letter-spacing:0">· API Claude</span></h3>
+    ${getCKey()?'':'<div class="warn" style="margin-bottom:10px">Ajoute ta clé API Claude dans ⚙︎ Réglages pour générer l’annonce ici en un clic.<br><br><button class="btn pri" data-act="goSettings">Ajouter ma clé</button></div>'}
+    <label>Objet de ton stock
+      <select id="vObjA"><option value="">— Aucun (annonce non enregistrée) —</option>${objs.map(x=>`<option value="${esc(x.o.id)}" ${x.o.id===vinted.objId?'selected':''}>${x.kind==='item'?'📦':'🃏'} ${esc(x.o.name)}${x.o.number?' '+esc(x.o.number):''}${gradeTxt(x.o)?' · '+esc(gradeTxt(x.o)):''} · ${eur(x.k.cost)}</option>`).join('')}</select></label>
+    <div class="photo">
+      ${imgs.length?`<div class="bar" style="justify-content:center;margin-bottom:10px">${imgs.map(s=>`<img src="${s}" alt="" style="height:120px;width:auto;margin:0;border-radius:8px">`).join('')}</div>`:'<p class="mut" style="margin:4px 0 12px">Ajoute 1 à 4 photos : face, dos du boîtier (sous-notes), étiquette…</p>'}
+      <div class="row">
+        <label class="btn" for="aCam" style="margin:0;color:var(--txt)">📷 Photo</label>
+        <label class="btn" for="aLib" style="margin:0;color:var(--txt)">🖼️ Album</label>
+        ${vinted.photos.length?'<button class="btn" data-act="vClear">Effacer</button>':''}
+      </div>
+      <input type="file" id="aCam" accept="image/*" capture="environment" class="hide"><input type="file" id="aLib" accept="image/*" multiple class="hide">
+      ${!vinted.photos.length&&sel&&thumbs[sel.o.id]?'<p class="hint">Photo de ta fiche utilisée (petite). Pour lire les sous-notes, ajoute une vraie photo.</p>':''}
+    </div>
+    <button class="btn pri big" data-act="cGenerate" ${capi.busy||!imgs.length||!getCKey()?'disabled':''}>${capi.busy?'Génération en cours…':'✨ Générer l’annonce'}</button>
+    <p class="hint">${esc(capi.status||'Claude lit la photo, cherche les ventes récentes, puis l’annonce s’affiche en haut avec titre, description et prix à copier. Garde l’app ouverte pendant la génération.')}</p>
+    ${capi.err?`<div class="warn" style="border-color:rgba(255,107,107,.6);background:rgba(255,107,107,.08)"><b>Échec</b><br><span style="font-size:13px">${esc(capi.err)}</span></div>`:''}
+  </div>
+  <details class="card">
+    <summary style="margin:0">Sans clé API : ouvrir l’appli Claude</summary>
     <label>Objet de ton stock <span class="mut">(facultatif)</span>
       <select id="vObjC"><option value="">— Aucun —</option>${objs.map(x=>`<option value="${esc(x.o.id)}" ${x.o.id===vinted.objId?'selected':''}>${x.kind==='item'?'📦':'🃏'} ${esc(x.o.name)}${x.o.number?' '+esc(x.o.number):''}${gradeTxt(x.o)?' · '+esc(gradeTxt(x.o)):''} · ${eur(x.k.cost)}</option>`).join('')}</select></label>
     <div class="vblock"><pre id="cText">${esc(ct)}</pre></div>
@@ -813,8 +838,8 @@ function renderVinted(){
       <textarea class="paste" id="annPaste" placeholder="Colle ici la réponse complète de Claude…"></textarea>
       <button class="btn pri" data-act="saveAnn" ${sel?'':'disabled'} style="margin-top:8px">Enregistrer l’annonce</button>
     </details>
-  </div>
-  <details class="card" ${vinted.photos.length||vinted.busy||vinted.err?'open':''}><summary style="margin:0">Avec Gemini (clé API, quota gratuit limité)</summary>
+  </details>
+  <details class="card" ${vinted.busy||vinted.err?'open':''}><summary style="margin:0">Avec Gemini (clé API, quota gratuit limité)</summary>
   <div style="margin-top:12px">
     <label>Objet de ton stock <span class="mut">(facultatif, pour comparer à ton prix de revient)</span>
       <select id="vObj"><option value="">— Aucun —</option>${objs.map(x=>`<option value="${esc(x.o.id)}" ${x.o.id===vinted.objId?'selected':''}>${x.kind==='item'?'📦':'🃏'} ${esc(x.o.name)}${x.o.number?' '+esc(x.o.number):''}${gradeTxt(x.o)?' · '+esc(gradeTxt(x.o)):''} · ${eur(x.k.cost)}</option>`).join('')}</select></label>
@@ -838,7 +863,8 @@ function renderVinted(){
   const onFiles=async e=>{const files=[...e.target.files].slice(0,4);if(!files.length)return;
     try{for(const f of files){if(vinted.photos.length>=4)break;const img=await loadImage(f);vinted.photos.push(resize(img,1280,.82))}}catch(err){toast(err.message)}
     renderVinted()};
-  $('#vCam').onchange=onFiles;$('#vLib').onchange=onFiles;
+  $('#vCam').onchange=onFiles;$('#vLib').onchange=onFiles;$('#aCam').onchange=onFiles;$('#aLib').onchange=onFiles;
+  $('#vObjA').onchange=e=>{vinted.objId=e.target.value;renderVinted()};
 }
 function renderVintedOut(out){
   const blocks=[];
@@ -853,6 +879,58 @@ function renderVintedOut(out){
     ${src.length?`<h3>Sources consultées par Gemini</h3>${src.map(s=>`<div class="hint">· <a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title||s.uri)}</a></div>`).join('')}`:''}
     <p class="hint">Généré le ${esc(out.date||'')}${out.model?' avec '+esc(out.model):''}. Vérifie toujours les prix avant de publier.</p></div>`;
 }
+
+/* ---------- Génération directe avec l'API Claude ---------- */
+const getCKey=()=>LS.get('claude_key').trim();
+const getCModel=()=>LS.get('claude_model','claude-sonnet-5-5')||'claude-sonnet-5-5';
+let capi={busy:false,err:'',status:''};
+async function claudeCall(body){
+  let r;
+  try{r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'x-api-key':getCKey(),'anthropic-version':'2023-06-01','content-type':'application/json','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)})}
+  catch(e){const er=new Error('Impossible de joindre Claude (réseau). Garde l’app ouverte et réessaie.');er.status=0;throw er}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const m=j.error?.message||('HTTP '+r.status);const er=new Error(
+    r.status===401?'Clé API Claude invalide (vérifie-la dans Réglages).':
+    r.status===402||/credit|billing|balance/i.test(m)?'Crédit API Claude épuisé : ajoute du crédit sur platform.claude.com (Billing).':
+    r.status===429?'Trop de demandes d’un coup : attends une minute.':
+    r.status===529||r.status>=500?'Claude est surchargé, réessaie dans un instant.':m);er.status=r.status;er.raw=m;throw er}
+  return j;
+}
+async function claudeGenerate(){
+  if(!getCKey())return toast('Ajoute ta clé API Claude dans Réglages');
+  const sel=allObjects().find(x=>x.o.id===vinted.objId);
+  const imgs=vinted.photos.length?vinted.photos:(sel&&thumbs[sel.o.id]?[thumbs[sel.o.id]]:[]);
+  if(!imgs.length)return toast('Ajoute au moins une photo');
+  capi={busy:true,err:'',status:'Claude analyse la photo et cherche les ventes récentes… (30 s à 1 min)'};renderVinted();
+  const userText=claudeText()+`\n\nDate du jour : ${new Date().toLocaleDateString('fr-FR')}.`;
+  const content=[...imgs.map(s=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:s.split(',')[1]}})),{type:'text',text:userText}];
+  const base={model:getCModel(),max_tokens:6000,system:VINTED_PROMPT+'\n\nN\'écris rien avant la section 1 (pas de phrase d\'introduction). Garde exactement les intitulés de prix de la structure, avec le montant en euros juste après les deux-points.'};
+  const tools=[{type:'web_search_20250305',name:'web_search',max_uses:5}];
+  let messages=[{role:'user',content}],noWeb='',text='',sources=[];
+  try{
+    let j;
+    try{j=await claudeCall({...base,messages,tools})}
+    catch(e){if(e.status===400&&/web.?search|tool/i.test(e.raw||'')){noWeb='recherche web non activée sur ton compte API';j=await claudeCall({...base,messages})}else if(e.status===529||e.status>=500){await sleep(3000);j=await claudeCall({...base,messages,tools})}else throw e}
+    for(let i=0;i<3&&j.stop_reason==='pause_turn';i++){messages=[...messages,{role:'assistant',content:j.content}];j=await claudeCall({...base,messages,tools})}
+    const all=[...messages.filter(m=>m.role==='assistant').flatMap(m=>m.content),...j.content];
+    text=all.filter(b=>b.type==='text').map(b=>b.text).join('').trim();
+    all.filter(b=>b.type==='web_search_tool_result'&&Array.isArray(b.content)).forEach(b=>b.content.forEach(c=>{if(c.url&&!sources.some(s=>s.url===c.url))sources.push({url:c.url,title:c.title||c.url})}));
+    if(!text)throw new Error('Réponse vide de Claude, réessaie.');
+    const cut=text.search(/^\s*(?:0|1)\.\s/m);if(cut>0)text=text.slice(cut);
+    if(sources.length)text+='\n\nVentes et prix consultés :\n'+sources.slice(0,8).map(s=>s.url).join('\n');
+    if(noWeb)text='⚠ Sans recherche web ('+noWeb+') : prix à vérifier.\n\n'+text;
+    if(sel&&getSheet()&&!annNeedsScript()){
+      const d=new Date();const ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+      capi.status='Enregistrement dans ton Google Sheet…';renderVinted();
+      try{await sheetPost('saveAnnonce',{data:{id:uid(),objId:sel.o.id,date:ds,objName:[sel.o.name,sel.o.number,gradeTxt(sel.o)].filter(Boolean).join(' '),prompt:userText,text}});capi={busy:false,err:'',status:''};vinted.photos=[];toast('✓ Annonce prête et enregistrée');renderVinted();scrollTo(0,0);return}
+      catch(e){toast('Annonce générée mais pas enregistrée dans le Sheet : '+e.message)}
+    }
+    vinted.out={text,sources:sources.map(s=>({uri:s.url,title:s.title})),noWeb:noWeb||false,date:new Date().toLocaleString('fr-FR'),model:getCModel()};
+    LS.set('vinted_last',JSON.stringify(vinted.out));
+    capi={busy:false,err:'',status:''};renderVinted();const o=$('#vOut');if(o)o.scrollIntoView({behavior:'smooth'});
+  }catch(err){capi={busy:false,err:err.message,status:''};renderVinted()}
+}
+
 async function vintedGenerate(){
   const sel=allObjects().find(x=>x.o.id===vinted.objId);
   const imgs=vinted.photos.length?vinted.photos:(sel&&thumbs[sel.o.id]?[thumbs[sel.o.id]]:[]);
@@ -885,6 +963,9 @@ document.addEventListener('click',async e=>{
   if($('#modal')&&(a==='edit'||a==='editItem'))closeDetail();
   if(a==='toVinted'){vinted.objId=el.dataset.id;vinted.photos=[];vinted.out=null;go('vinted');return}
   if(a==='openClaude'){try{await navigator.clipboard.writeText(claudeText())}catch(err){}return}
+  if(a==='cGenerate'){claudeGenerate();return}
+  if(a==='saveCKey'){LS.set('claude_key',$('#ckey').value.trim());LS.set('claude_model',$('#cmodel').value);const m=$('#ckMsg');m.textContent='Test…';
+    try{await claudeCall({model:getCModel(),max_tokens:10,messages:[{role:'user',content:'Réponds OK'}]});m.innerHTML='<span class="pos">✓ Claude OK</span>'}catch(err){m.innerHTML=`<span class="neg">${esc(err.message)}</span>`}return}
   if(a==='vGenerate'){vintedGenerate();return}
   if(a==='vClear'){vinted.photos=[];renderVinted();return}
   if(a==='cbCopy'){try{await navigator.clipboard.writeText(CB[+el.dataset.i]);toast('Copié ✓ — colle-le dans Vinted')}catch(err){toast('Copie impossible : sélectionne le texte à la main')}return}
