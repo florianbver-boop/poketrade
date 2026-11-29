@@ -152,7 +152,7 @@ function read_() {
       return o;
     });
   };
-  return { ok: true, v: 4, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK), frais: rd('Frais', FK), annonces: rd('Annonces', AK) };
+  return { ok: true, v: 5, auto: typeof __POKETRADE_AUTO !== 'undefined' && __POKETRADE_AUTO === true, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK), frais: rd('Frais', FK), annonces: rd('Annonces', AK) };
 }
 
 function cell_(k, v) {

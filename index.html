@@ -115,7 +115,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='3.8';
+const APP_VERSION='3.9';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -159,7 +159,7 @@ try{const c=JSON.parse(LS.get('cache','null'));if(c)data={...data,...c,items:c.i
 const PENDING=()=>{try{return JSON.parse(LS.get('pending_items','[]'))}catch(e){return[]}};
 const setPending=a=>LS.set('pending_items',JSON.stringify(a));
 const scriptOld=()=>getSheet()&&data.v===undefined;
-function setData(j){data={v:j.v,cartes:j.cartes||[],items:[...(j.items||[]),...(j.v?[]:PENDING())],frais:j.frais||[],annonces:j.annonces||[],url:j.url||data.url};LS.set('cache',JSON.stringify(data));LS.set('synced',new Date().toISOString());syncInfo()}
+function setData(j){data={v:j.v,auto:!!j.auto,cartes:j.cartes||[],items:[...(j.items||[]),...(j.v?[]:PENDING())],frais:j.frais||[],annonces:j.annonces||[],url:j.url||data.url};LS.set('cache',JSON.stringify(data));LS.set('synced',new Date().toISOString());syncInfo()}
 function syncInfo(s){$('#sync').textContent=s||(getSheet()?'✓ Google Sheet':'⚠ Sheet non connecté')}
 const SHEET_HTML_ERR='Le script Google a répondu par une page web au lieu des données. Dans Apps Script : Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version, Accès : « Tout le monde » → Déployer.';
 async function readSheet(r){const t=await r.text();try{return JSON.parse(t)}catch(e){throw new Error(SHEET_HTML_ERR)}}
@@ -645,13 +645,13 @@ function renderSettings(){
     <label>URL de l'application Web (Apps Script)<input id="sheet" value="${esc(getSheet())}" placeholder="https://script.google.com/macros/s/…/exec"></label>
     <div class="bar"><button class="btn pri" data-act="saveSheet">Enregistrer et tester</button><span class="hint" id="sMsg"></span></div>
     ${data.url?`<p class="hint">Sheet connecté : <a href="${esc(data.url)}" target="_blank" rel="noopener">ouvrir</a></p>`:''}
-    ${getSheet()?`<div class="calc" style="margin-top:10px"><span>Adresse utilisée</span><span class="mut" style="font-size:12px">…${esc(getSheet().slice(-12))}</span><span>Script qui répond</span><b class="${data.v?'pos':'neg'}">${data.v?'Nouveau (v'+data.v+') ✓':'Ancien ✗'}</b><span>Cartes / items lus</span><span>${data.cartes.length} / ${data.items.filter(i=>!PENDING().some(p=>p.id===i.id)).length}</span><span>Annonces lues</span><b class="${(data.annonces||[]).length?'pos':'mut'}">${data.v>=4?(data.annonces||[]).length:'— (script v4 requis)'}</b><span>Items en attente sur ce téléphone</span><b class="${PENDING().length?'neg':'mut'}">${PENDING().length}</b></div>`:''}
+    ${getSheet()?`<div class="calc" style="margin-top:10px"><span>Adresse utilisée</span><span class="mut" style="font-size:12px">…${esc(getSheet().slice(-12))}</span><span>Script qui répond</span><b class="${data.v?'pos':'neg'}">${data.v?'Nouveau (v'+data.v+') ✓':'Ancien ✗'}</b><span>Mises à jour automatiques</span><b class="${data.auto?'pos':'neg'}">${data.auto?'Activées ✓':'Non (colle le chargeur)'}</b><span>Cartes / items lus</span><span>${data.cartes.length} / ${data.items.filter(i=>!PENDING().some(p=>p.id===i.id)).length}</span><span>Annonces lues</span><b class="${(data.annonces||[]).length?'pos':'mut'}">${data.v>=4?(data.annonces||[]).length:'— (script v4 requis)'}</b><span>Items en attente sur ce téléphone</span><b class="${PENDING().length?'neg':'mut'}">${PENDING().length}</b></div>`:''}
     <details style="margin-top:12px"><summary>Comment obtenir cette URL (une seule fois, plus simple sur ordinateur)</summary>
       <ol>
         <li>Ouvre ton Google Sheet <b>PokeTrade — Suivi des cartes</b>.</li>
         <li>Menu <b>Extensions → Apps Script</b>.</li>
-        <li>Efface tout le code, colle le code ci-dessous (bouton <b>Copier le code</b>), puis 💾 <b>Enregistrer</b>.</li>
-        <li><b>Déployer → Nouveau déploiement</b> → roue ⚙ → <b>Application Web</b>.<br>Exécuter en tant que : <b>Moi</b> · Accès : <b>Tout le monde</b> → <b>Déployer</b>.</li>
+        <li>Efface tout le code, colle le code ci-dessous (bouton <b>Copier le code</b>), puis 💾 <b>Enregistrer</b>. C’est un petit « chargeur » : à coller <b>une seule fois</b>, il récupère ensuite tout seul les mises à jour de PokeTrade.</li>
+        <li><b>Déjà déployé ?</b> Déployer → <b>Gérer les déploiements</b> → ✏️ → Version : <b>Nouvelle version</b> → <b>Déployer</b> (ton adresse /exec ne change pas).<br><b>Premier déploiement ?</b> Déployer → Nouveau déploiement → roue ⚙ → <b>Application Web</b>. Exécuter en tant que : <b>Moi</b> · Accès : <b>Tout le monde</b> → <b>Déployer</b>.</li>
         <li>Google demande une autorisation : <b>Autoriser l'accès</b> → ton compte → <b>Paramètres avancés</b> → <b>Accéder à PokeTrade (non sécurisé)</b> → <b>Autoriser</b>. C'est ton propre script, c'est normal.</li>
         <li>Copie l'<b>URL de l'application Web</b> (finit par <code>/exec</code>) et colle-la au-dessus.</li>
       </ol>
@@ -673,7 +673,7 @@ function renderSettings(){
     <div class="bar" style="margin-top:10px"><button class="btn" data-act="copyUrl">📋 Copier l'adresse</button><button class="btn" data-act="reload">⟳ Recharger la dernière version</button></div>
   </div>`;
   if(getKey())fallbackModels('',30).then(l=>{const d=$('#modelList');if(d)d.innerHTML=l.concat([]).map(m=>`<option value="${m}">`).join('')}).catch(()=>{});
-  fetch('apps-script.gs').then(r=>r.ok?r.text():Promise.reject()).then(t=>$('#code')&&($('#code').value=t)).catch(()=>{$('#code')&&($('#code').value='Code disponible ici : https://github.com/florianbver-boop/poketrade/blob/main/apps-script.gs')});
+  fetch('apps-script-loader.gs?t='+Date.now()).then(r=>r.ok?r.text():Promise.reject()).then(t=>$('#code')&&($('#code').value=t)).catch(()=>{$('#code')&&($('#code').value='Code disponible ici : https://raw.githubusercontent.com/florianbver-boop/poketrade/main/apps-script-loader.gs')});
 }
 
 
