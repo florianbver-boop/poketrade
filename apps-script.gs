@@ -1,13 +1,15 @@
 /**
  * PokeTrade — liaison entre l'app et ce Google Sheet.
  * À coller dans : Extensions > Apps Script (remplace tout le contenu), puis Déployer > Nouveau déploiement > Application Web.
- * Les onglets Bilan, Cartes et Frais sont créés automatiquement au premier appel.
+ * Les onglets Bilan, Cartes, Items, Frais et Annonces sont créés automatiquement au premier appel.
  */
 const CARTES = ['ID', 'Achetée le', 'Type', 'Nom', 'Numéro', 'Série', 'Langue', 'Gradation', 'Note', 'Prix achat', 'Coût gradation', 'Prix vente', 'Vendue le', 'Bénéfice', 'Statut'];
 const CK = ['id', 'buyDate', 'type', 'name', 'number', 'set', 'lang', 'gradeCompany', 'grade', 'buyPrice', 'gradeCost', 'sellPrice', 'sellDate'];
 const ITEMS = ['ID', 'Acheté le', 'Catégorie', 'Nom', 'Série', 'Langue', 'Quantité', 'Prix achat', 'Prix vente', 'Vendu le', 'Bénéfice', 'Statut'];
 const IK = ['id', 'buyDate', 'cat', 'name', 'set', 'lang', 'qty', 'buyPrice', 'sellPrice', 'sellDate'];
 const BILAN_V = '3';
+const ANNONCES = ['ID', 'ID objet', 'Créée le', 'Objet', 'Demande', 'Réponse'];
+const AK = ['id', 'objId', 'date', 'objName', 'prompt', 'text'];
 const FRAIS = ['ID', 'Nom', 'Catégorie', 'Montant', 'Fréquence', 'Début', 'Fin', 'Total payé'];
 const FK = ['id', 'name', 'cat', 'amount', 'freq', 'start', 'end'];
 const MONEY = '#,##0.00 "€"';
@@ -52,6 +54,14 @@ function setup() {
     it.getRange('J:J').setNumberFormat('dd/mm/yyyy');
     header_(it, ITEMS);
     it.setColumnWidth(4, 220);
+  }
+  if (!ss.getSheetByName('Annonces')) {
+    const a = ss.insertSheet('Annonces');
+    a.getRange('A:F').setNumberFormat('@');
+    header_(a, ANNONCES);
+    a.setColumnWidth(4, 220);
+    a.setColumnWidth(5, 300);
+    a.setColumnWidth(6, 420);
   }
   let b = ss.getSheetByName('Bilan');
   if (!b) b = ss.insertSheet('Bilan', 0);
@@ -142,7 +152,7 @@ function read_() {
       return o;
     });
   };
-  return { ok: true, v: 3, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK), frais: rd('Frais', FK) };
+  return { ok: true, v: 4, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK), frais: rd('Frais', FK), annonces: rd('Annonces', AK) };
 }
 
 function cell_(k, v) {
@@ -151,6 +161,7 @@ function cell_(k, v) {
     const p = String(v).split('-').map(Number);
     return p.length === 3 ? new Date(p[0], p[1] - 1, p[2], 12) : '';
   }
+  if (k === 'date' || k === 'prompt' || k === 'text') return String(v);
   if (['buyPrice', 'gradeCost', 'sellPrice', 'amount', 'qty'].indexOf(k) >= 0) return Number(v);
   return String(v);
 }
@@ -178,7 +189,7 @@ function rowFormulas_(name, sh, r) {
   } else if (name === 'Items') {
     F_(sh.getRange(r, 11), '=IF(I' + r + '="","",I' + r + '-H' + r + ')');
     F_(sh.getRange(r, 12), '=IF(I' + r + '="","En stock","Vendu")');
-  } else {
+  } else if (name === 'Frais') {
     const fin = 'IF(G' + r + '="",TODAY(),MIN(G' + r + ',TODAY()))';
     F_(sh.getRange(r, 8), '=IFERROR(IF(E' + r + '="Ponctuel",D' + r + ',(IF(E' + r + '="Annuel",DATEDIF(F' + r + ',' + fin + ',"Y"),DATEDIF(F' + r + ',' + fin + ',"M"))+1)*D' + r + '),0)');
   }
@@ -210,6 +221,8 @@ function doPost(e) {
     else if (req.action === 'deleteItem') del_('Items', req.id);
     else if (req.action === 'saveCost') upsert_('Frais', FK, req.data);
     else if (req.action === 'deleteCost') del_('Frais', req.id);
+    else if (req.action === 'saveAnnonce') upsert_('Annonces', AK, req.data);
+    else if (req.action === 'deleteAnnonce') del_('Annonces', req.id);
     else throw new Error('Action inconnue : ' + req.action);
     SpreadsheetApp.flush();
     return out_(read_());
