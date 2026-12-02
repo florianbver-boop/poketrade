@@ -115,7 +115,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='4.0';
+const APP_VERSION='4.1';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -159,7 +159,7 @@ try{const c=JSON.parse(LS.get('cache','null'));if(c)data={...data,...c,items:c.i
 const PENDING=()=>{try{return JSON.parse(LS.get('pending_items','[]'))}catch(e){return[]}};
 const setPending=a=>LS.set('pending_items',JSON.stringify(a));
 const scriptOld=()=>getSheet()&&data.v===undefined;
-function setData(j){data={v:j.v,auto:!!j.auto,cartes:j.cartes||[],items:[...(j.items||[]),...(j.v?[]:PENDING())],frais:j.frais||[],annonces:j.annonces||[],url:j.url||data.url};LS.set('cache',JSON.stringify(data));LS.set('synced',new Date().toISOString());syncInfo()}
+function setData(j){data={treso:j.treso||[],v:j.v,auto:!!j.auto,cartes:j.cartes||[],items:[...(j.items||[]),...(j.v?[]:PENDING())],frais:j.frais||[],annonces:j.annonces||[],url:j.url||data.url};LS.set('cache',JSON.stringify(data));LS.set('synced',new Date().toISOString());syncInfo()}
 function syncInfo(s){$('#sync').textContent=s||(getSheet()?'✓ Google Sheet':'⚠ Sheet non connecté')}
 const SHEET_HTML_ERR='Le script Google a répondu par une page web au lieu des données. Dans Apps Script : Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version, Accès : « Tout le monde » → Déployer.';
 async function readSheet(r){const t=await r.text();try{return JSON.parse(t)}catch(e){throw new Error(SHEET_HTML_ERR)}}
@@ -169,7 +169,7 @@ async function flushPending(){const pend=PENDING();if(!pend.length||!data.v)retu
 async function sheetGet(){
   const u=getSheet();if(!u)throw new Error('Google Sheet non connecté (Réglages)');
   const r=await fetch(u,{redirect:'follow'}).catch(()=>{throw new Error('Impossible de joindre le Google Sheet (réseau ou URL).')});const j=await readSheet(r);
-  if(!j.ok)throw new Error(j.error||'Erreur Sheet');setData(j);if(j.v&&PENDING().length){await flushPending();}return j;
+  if(!j.ok)throw new Error(j.error||'Erreur Sheet');setData(j);if(j.v&&PENDING().length){await flushPending();}if(j.v>=6&&TPENDING().length){await flushTreso();}return j;
 }
 async function sheetPost(action,payload){
   const u=getSheet();if(!u)throw new Error('Connecte d’abord ton Google Sheet dans Réglages');
@@ -299,9 +299,9 @@ const app=$('#app');
 const newDraft=()=>({thumb:null,big:null,results:[],picked:-1});
 function go(v,id=null){if(typeof closeDetail==='function')closeDetail();view=v;if(v==='add'||v==='additem'){editId=id;draft=newDraft()}render();scrollTo(0,0)}
 function render(){
-  const tab={add:'home',additem:'items',settings:''}[view]??view;
+  const tab={add:'home',additem:'items',settings:'',treso:'stats'}[view]??view;
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===tab));
-  ({home:renderHome,items:renderItems,choose:renderChoose,add:renderForm,additem:renderItemForm,costs:renderCosts,stats:renderStats,vinted:renderVinted,settings:renderSettings})[view]();
+  ({home:renderHome,items:renderItems,choose:renderChoose,add:renderForm,additem:renderItemForm,costs:renderCosts,stats:renderStats,treso:renderTreso,vinted:renderVinted,settings:renderSettings})[view]();
 }
 const oldBanner=()=>scriptOld()?`<div class="warn"><b>⚠ Ton script Google est trop ancien</b><br><span style="font-size:13px">Les items ne peuvent pas être enregistrés et le Bilan du Sheet affiche #ERROR!. Recolle le code (⚙︎ Réglages → Comment obtenir cette URL) puis Déployer → Gérer les déploiements → ✏️ → Nouvelle version.${PENDING().length?`<br><b>${PENDING().length} item(s) en attente</b> sur ce téléphone, envoyé(s) automatiquement après la mise à jour.`:''}</span><br><br><button class="btn pri" data-act="goSettings">Voir la marche à suivre</button></div>`:'';
 const noSheet=()=>oldBanner()+(getSheet()?'':`<div class="warn"><b>Connecte ton Google Sheet</b><br><span class="mut" style="font-size:13px">Sans ça, rien n'est enregistré.</span><br><br><button class="btn pri" data-act="goSettings">Configurer (5 min, une seule fois)</button></div>`);
@@ -567,6 +567,7 @@ function renderStats(){
   const st={c:t.stockL.filter(x=>x.kind==='card'),i:t.stockL.filter(x=>x.kind==='item')};
   const K=(key,label,val,cls='')=>`<div class="kpi" data-act="detail" data-k="${key}"><small>${label}</small><b class="${cls}">${val}</b></div>`;
   app.innerHTML=`<h2>Dashboard</h2>
+  ${tresoCard()}
   <select id="per" style="margin:0 0 12px">${Object.entries(P).map(([k,l])=>`<option value="${k}" ${period===k?'selected':''}>${l}</option>`).join('')}</select>
   <div class="kpis">
     <div class="kpi hero" data-act="detail" data-k="net"><small>Bénéfice net</small><b class="${sgn(t.net)}">${eur(t.net)}</b><small>${t.net>=0?'Tu gagnes de l’argent':'Tu perds de l’argent'} · ROI ${pct(t.roi)}</small></div>
@@ -591,6 +592,85 @@ function renderStats(){
   ${data.url?`<a class="btn big" style="text-align:center;margin-top:6px" href="${esc(data.url)}" target="_blank" rel="noopener">Ouvrir le Google Sheet</a>`:''}`;
   $('#per').onchange=e=>{period=e.target.value;renderStats()};
   if(detailKey)showDetail(detailKey,t);
+}
+
+
+/* ---------- Trésorerie Revolut ---------- */
+const TPENDING=()=>{try{return JSON.parse(LS.get('treso_pending','[]'))}catch(e){return[]}};
+const setTPending=a=>LS.set('treso_pending',JSON.stringify(a));
+const tresoOk=()=>!!data.v&&data.v>=6;
+function snaps(){const all=[...(data.treso||[]),...TPENDING().filter(p=>!(data.treso||[]).some(t=>t.id===p.id))];
+  return all.filter(s=>D(s.snapDate)).sort((a,b)=>String(a.snapDate).localeCompare(String(b.snapDate))||String(a.id).localeCompare(String(b.id)))}
+function stockAt(d){const end=new Date(d.getTime()+86399000);return allObjects().filter(x=>{const b=D(x.o.buyDate);if(!b||b>end)return false;const s=x.k.sold?D(x.o.sellDate):null;return !s||s>end}).reduce((s,x)=>s+x.k.cost,0)}
+function dueNext(f,days){const now=new Date(),lim=new Date(now.getTime()+days*864e5);const start=D(f.start);if(!start)return 0;const end=D(f.end);if(end&&end<now)return 0;const amt=num(f.amount);
+  if(f.freq==='Ponctuel')return start>now&&start<=lim?amt:0;
+  const step=f.freq==='Annuel'?12:1;for(let k=0;k<1200;k+=step){const d=addMonths(start,k);if(d>lim)break;if(d>now&&(!end||d<=end))return amt}return 0}
+function flowBetween(a,b){const lo=new Date(a.getTime()+86400000),hi=new Date(b.getTime()+86399000);const t=totals(lo,hi);return{ventes:t.ventes,achats:t.achats,grad:t.grad,frais:t.frais,net:t.ventes-t.achats-t.grad-t.frais}}
+async function flushTreso(){const pend=TPENDING();if(!pend.length||!tresoOk())return;
+  for(const s of pend){try{await sheetPost('saveTreso',{data:s});setTPending(TPENDING().filter(x=>x.id!==s.id))}catch(e){return}}}
+function tresoSummary(){
+  const S=snaps();const last=S[S.length-1];const t=totals();
+  const reserve=data.frais.reduce((s,f)=>s+dueNext(f,30),0);
+  return{S,last,stock:t.stock,nbStock:t.nbStock,reserve,solde:last?num(last.amount):0,dispo:last?Math.max(0,num(last.amount)-reserve):0,patri:(last?num(last.amount):0)+t.stock};
+}
+function tresoChart(S){
+  if(S.length<2)return'<div class="empty" style="padding:14px">Le graphique apparaît à partir de 2 relevés.</div>';
+  const pts=S.map(s=>({d:D(s.snapDate),solde:num(s.amount),patri:num(s.amount)+stockAt(D(s.snapDate))}));
+  const W=640,H=200,l=8,r=8,top=14,bot=170;const t0=pts[0].d.getTime(),t1=pts[pts.length-1].d.getTime()||t0+1;
+  const vals=pts.flatMap(p=>[p.solde,p.patri]);const vmx=Math.max(...vals),vmn=Math.min(...vals),pad=Math.max((vmx-vmn)*0.15,Math.abs(vmx)*0.05,1);const mx=vmx+pad,mn=vmn-pad;const sc=(bot-top)/((mx-mn)||1);
+  const X=d=>l+(t1===t0?0:(d.getTime()-t0)/(t1-t0))*(W-l-r),Y=v=>bot-(v-mn)*sc;
+  const line=(k,c)=>`<polyline fill="none" stroke="${c}" stroke-width="2.5" points="${pts.map(p=>X(p.d).toFixed(1)+','+Y(p[k]).toFixed(1)).join(' ')}"/>${pts.map(p=>`<circle cx="${X(p.d).toFixed(1)}" cy="${Y(p[k]).toFixed(1)}" r="3" fill="${c}"/>`).join('')}`;
+  const f=p=>p.d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'});
+  return`<svg viewBox="0 0 ${W} ${H}" width="100%">${mn<0&&mx>0?`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="#2c3140"/>`:''}${line('patri','#5aa9ff')}${line('solde','#ffcb05')}
+    <text x="${l}" y="${H-6}">${f(pts[0])}</text><text x="${W-r}" y="${H-6}" text-anchor="end">${f(pts[pts.length-1])}</text></svg>
+    <div class="bar" style="font-size:12px;gap:14px"><span><b style="color:#ffcb05">●</b> Solde Revolut</span><span><b style="color:#5aa9ff">●</b> Solde + stock (patrimoine)</span></div>`;
+}
+function tresoCard(){const s=tresoSummary();
+  return`<div class="card" data-act="goTreso" style="cursor:pointer">
+    <h3 style="margin-top:0;display:flex;justify-content:space-between"><span>💰 Trésorerie Revolut</span><span class="mut">›</span></h3>
+    ${s.last?`<div class="row" style="gap:8px"><div><small class="mut">Solde</small><br><b style="font-size:20px">${eur(s.solde)}</b></div><div><small class="mut">Argent dehors (stock)</small><br><b style="font-size:20px">${eur(s.stock)}</b></div><div><small class="mut">À investir</small><br><b style="font-size:20px" class="pos">${eur(s.dispo)}</b></div></div>
+      <p class="hint">Relevé du ${fdate(s.last.snapDate)}. Touche pour mettre à jour.</p>`
+      :'<p class="mut" style="margin:0">Saisis le solde de ton compte Revolut pour suivre ta trésorerie, l’argent immobilisé dans le stock et ce qui reste à investir.</p>'}
+  </div>`}
+function renderTreso(){
+  const s=tresoSummary();const S=s.S;const prev=S[S.length-2];
+  const t30=new Date();const flow=s.last&&prev?flowBetween(D(prev.snapDate),D(s.last.snapDate)):null;
+  const delta=s.last&&prev?num(s.last.amount)-num(prev.amount):null;
+  app.innerHTML=`<h2>Trésorerie Revolut</h2>
+  ${!tresoOk()&&getSheet()?`<div class="warn" style="margin-bottom:12px"><b>Relevés gardés sur ce téléphone</b><br><span style="font-size:13px">Ton script Google ne gère pas encore la trésorerie (v${data.v||'?'}). Si tu as installé le chargeur automatique, ça se règle tout seul en quelques minutes ; sinon recolle le code (Réglages). Les relevés seront envoyés dans le Sheet automatiquement.</span></div>`:''}
+  <form class="card" id="tf">
+    <h3 style="margin-top:0">Nouveau relevé</h3>
+    <div class="row"><label>Solde actuel sur Revolut (€)<input name="amount" inputmode="decimal" required placeholder="ex. 1250,40"></label><label>Date<input type="date" name="snapDate" value="${today()}" required></label></div>
+    <label>Note <span class="mut">(facultatif)</span><input name="note" placeholder="ex. après vente Lugia, virement perso…"></label>
+    <button class="btn pri big" id="tBtn">Enregistrer le solde</button>
+  </form>
+  ${s.last?`<div class="kpis" style="margin-bottom:12px">
+    <div class="kpi hero"><small>Solde Revolut au ${fdate(s.last.snapDate)}</small><b>${eur(s.solde)}</b>${delta!==null?`<small class="${sgn(delta)}">${delta>=0?'+':''}${eur(delta)} depuis le ${fdate(prev.snapDate)}</small>`:''}</div>
+    <div class="kpi" data-act="detail" data-k="stock"><small>Argent dehors (stock au prix de revient, ${s.nbStock})</small><b>${eur(s.stock)}</b></div>
+    <div class="kpi"><small>Patrimoine (solde + stock)</small><b>${eur(s.patri)}</b></div>
+    <div class="kpi"><small>Réserve frais (30 prochains jours)</small><b class="neg">−${eur(s.reserve)}</b></div>
+    <div class="kpi"><small>Disponible à investir</small><b class="pos">${eur(s.dispo)}</b></div>
+  </div>
+  <p class="hint">Argent dehors = ce que tu as payé (achat + gradation) pour les cartes et items pas encore vendus. Disponible à investir = solde − abonnements à payer dans les 30 jours (bot, cookgroup, proxies…).</p>
+  ${flow?`<h3>Entre tes 2 derniers relevés</h3><div class="card"><div class="calc">
+    <span>Variation réelle du solde</span><b class="${sgn(delta)}">${delta>=0?'+':''}${eur(delta)}</b>
+    <span class="mut">Ventes enregistrées</span><span>+${eur(flow.ventes)}</span>
+    <span class="mut">Achats + gradation enregistrés</span><span>−${eur(flow.achats+flow.grad)}</span>
+    <span class="mut">Frais annexes</span><span>−${eur(flow.frais)}</span>
+    <span>Flux attendu d’après PokeTrade</span><b class="${sgn(flow.net)}">${flow.net>=0?'+':''}${eur(flow.net)}</b>
+    <span class="t">Écart non expliqué</span><b class="t ${Math.abs(delta-flow.net)<1?'pos':'neg'}">${eur(delta-flow.net)}</b></div>
+    <p class="hint">Un écart = un mouvement Revolut que l’app ne connaît pas : achat ou vente non saisi, virement perso, frais de port… Saisis-le pour que tes chiffres collent.</p></div>`:''}
+  <h3>Évolution</h3><div class="card">${tresoChart(S)}</div>
+  <h3>Historique des relevés</h3><div class="card" style="padding:4px 10px">${S.slice().reverse().map((x,i,arr)=>{const p=arr[i+1];const d=p?num(x.amount)-num(p.amount):null;
+    return`<div class="drow"><div class="l"><b>${eur(num(x.amount))}</b><small>${fdate(x.snapDate)}${x.note?' · '+esc(x.note):''}${TPENDING().some(q=>q.id===x.id)?' · en attente d’envoi':''}</small></div>${d!==null?`<span class="a ${sgn(d)}">${d>=0?'+':''}${eur(d)}</span>`:''}<button class="btn sm dng" data-act="delTreso" data-id="${esc(x.id)}">✕</button></div>`}).join('')}</div>`
+  :''}`;
+  $('#tf').onsubmit=async e=>{e.preventDefault();if(busy)return;const fd=new FormData(e.target);
+    const o={id:uid(),snapDate:String(fd.get('snapDate')),amount:num(fd.get('amount')),note:String(fd.get('note')||'').trim()};
+    const b=$('#tBtn');busy=true;b.disabled=true;b.textContent='Enregistrement…';
+    try{if(tresoOk()){await sheetPost('saveTreso',{data:o});toast('✓ Solde enregistré dans le Sheet')}
+      else{setTPending([...TPENDING(),o]);toast('✓ Solde gardé sur le téléphone (envoi au Sheet dès que le script sera à jour)')}}
+    catch(err){setTPending([...TPENDING(),o]);toast('Gardé sur le téléphone : '+err.message)}
+    finally{busy=false;renderTreso()}};
 }
 
 /* ---------- Détail d'un chiffre du dashboard ---------- */
@@ -957,12 +1037,16 @@ async function vintedGenerate(){
 document.addEventListener('click',async e=>{
   const n=e.target.closest('#nav button');if(n){go(n.dataset.v);return}
   const el=e.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;
-  if(a==='detail'){closeDetail();detailKey=el.dataset.k;if(view==='stats')renderStats();return}
+  if(a==='detail'){closeDetail();detailKey=el.dataset.k;if(view==='stats')renderStats();else if(view==='treso'){const k=detailKey;showDetail(k,totals());}return}
   if(a==='closeDetail'){closeDetail();return}
   if(a==='costEditGo'){closeDetail();costEdit=el.dataset.id;go('costs');return}
   if($('#modal')&&(a==='edit'||a==='editItem'))closeDetail();
   if(a==='toVinted'){vinted.objId=el.dataset.id;vinted.photos=[];vinted.out=null;go('vinted');return}
   if(a==='openClaude'){try{await navigator.clipboard.writeText(claudeText())}catch(err){}return}
+  if(a==='goTreso'){go('treso');return}
+  if(a==='delTreso'){if(!confirm('Supprimer ce relevé ?'))return;const id=el.dataset.id;
+    if(TPENDING().some(x=>x.id===id)){setTPending(TPENDING().filter(x=>x.id!==id));renderTreso();return}
+    try{await sheetPost('deleteTreso',{id});renderTreso()}catch(err){toast('Erreur : '+err.message)}return}
   if(a==='cGenerate'){claudeGenerate();return}
   if(a==='saveCKey'){LS.set('claude_key',$('#ckey').value.trim());LS.set('claude_model',$('#cmodel').value);const m=$('#ckMsg');m.textContent='Test…';
     try{await claudeCall({model:getCModel(),max_tokens:10,messages:[{role:'user',content:'Réponds OK'}]});m.innerHTML='<span class="pos">✓ Claude OK</span>'}catch(err){m.innerHTML=`<span class="neg">${esc(err.message)}</span>`}return}

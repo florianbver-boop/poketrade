@@ -10,6 +10,8 @@ const IK = ['id', 'buyDate', 'cat', 'name', 'set', 'lang', 'qty', 'buyPrice', 's
 const BILAN_V = '3';
 const ANNONCES = ['ID', 'ID objet', 'Créée le', 'Objet', 'Demande', 'Réponse'];
 const AK = ['id', 'objId', 'date', 'objName', 'prompt', 'text'];
+const TRESO = ['ID', 'Date', 'Solde Revolut', 'Note'];
+const TK = ['id', 'snapDate', 'amount', 'note'];
 const FRAIS = ['ID', 'Nom', 'Catégorie', 'Montant', 'Fréquence', 'Début', 'Fin', 'Total payé'];
 const FK = ['id', 'name', 'cat', 'amount', 'freq', 'start', 'end'];
 const MONEY = '#,##0.00 "€"';
@@ -62,6 +64,14 @@ function setup() {
     a.setColumnWidth(4, 220);
     a.setColumnWidth(5, 300);
     a.setColumnWidth(6, 420);
+  }
+  if (!ss.getSheetByName('Trésorerie')) {
+    const t = ss.insertSheet('Trésorerie');
+    t.getRange('B:B').setNumberFormat('dd/mm/yyyy');
+    t.getRange('C:C').setNumberFormat(MONEY);
+    t.getRange('D:D').setNumberFormat('@');
+    header_(t, TRESO);
+    t.setColumnWidth(4, 260);
   }
   let b = ss.getSheetByName('Bilan');
   if (!b) b = ss.insertSheet('Bilan', 0);
@@ -152,7 +162,7 @@ function read_() {
       return o;
     });
   };
-  return { ok: true, v: 5, auto: typeof __POKETRADE_AUTO !== 'undefined' && __POKETRADE_AUTO === true, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK), frais: rd('Frais', FK), annonces: rd('Annonces', AK) };
+  return { ok: true, v: 6, auto: typeof __POKETRADE_AUTO !== 'undefined' && __POKETRADE_AUTO === true, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK), frais: rd('Frais', FK), annonces: rd('Annonces', AK), treso: rd('Trésorerie', TK) };
 }
 
 function cell_(k, v) {
@@ -219,6 +229,8 @@ function doPost(e) {
     else if (req.action === 'deleteCard') del_('Cartes', req.id);
     else if (req.action === 'saveItem') upsert_('Items', IK, req.data);
     else if (req.action === 'deleteItem') del_('Items', req.id);
+    else if (req.action === 'saveTreso') upsert_('Trésorerie', TK, req.data);
+    else if (req.action === 'deleteTreso') del_('Trésorerie', req.id);
     else if (req.action === 'saveCost') upsert_('Frais', FK, req.data);
     else if (req.action === 'deleteCost') del_('Frais', req.id);
     else if (req.action === 'saveAnnonce') upsert_('Annonces', AK, req.data);
