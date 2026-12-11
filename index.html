@@ -118,7 +118,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='4.3';
+const APP_VERSION='4.4';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -297,7 +297,7 @@ function loadImage(f){return new Promise((res,rej)=>{const i=new Image();i.onloa
 function resize(img,max,q){const s=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*s);c.height=Math.round(img.naturalHeight*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)}
 
 /* ---------- Navigation ---------- */
-let view='home',editId=null,draft=null,costEdit=null,period='all',filter='all',ifilter='all',busy=false;
+let view='stats',editId=null,draft=null,costEdit=null,period='all',filter='all',ifilter='all',busy=false;
 const app=$('#app');
 const newDraft=()=>({thumb:null,big:null,results:[],picked:-1});
 function go(v,id=null){if(typeof closeDetail==='function')closeDetail();view=v;if(v==='add'||v==='additem'){editId=id;draft=newDraft()}render();scrollTo(0,0)}
@@ -561,6 +561,17 @@ function renderCosts(){
 /* ---------- Bilan ---------- */
 function range(){const n=new Date(),y=n.getFullYear(),m=n.getMonth();
   return{all:[null,null],month:[new Date(y,m,1),new Date(y,m+1,0,23,59,59)],lastmonth:[new Date(y,m-1,1),new Date(y,m,0,23,59,59)],year:[new Date(y,0,1),new Date(y,11,31,23,59,59)],lastyear:[new Date(y-1,0,1),new Date(y-1,11,31,23,59,59)]}[period]}
+function recentBuys(){
+  const list=allObjects().filter(x=>D(x.o.buyDate)).sort((a,b)=>String(b.o.buyDate).localeCompare(String(a.o.buyDate))||String(b.o.id).localeCompare(String(a.o.id)));
+  if(!list.length)return'';
+  const show=list.slice(0,recentAll?30:6);
+  return`<h3 style="display:flex;justify-content:space-between"><span>🛒 Derniers achats</span>${list.length>6?`<button class="chip" data-act="recentAll" style="margin:0;padding:3px 10px">${recentAll?'Moins':'Voir plus'}</button>`:''}</h3>
+  ${show.map(x=>{const o=x.o,item=x.kind==='item',q=num(o.qty)||1;
+    return`<div class="item" data-act="${item?'editItem':'edit'}" data-id="${esc(o.id)}">${thumbHtml(o.id,item?'📦':'🃏',o.photo)}
+      <div class="meta"><b>${esc(o.name||'Sans nom')}${item&&q>1?` <span class="mut">×${q}</span>`:''}</b><small>${fdate(o.buyDate)} · ${esc(item?(o.cat||'Item'):(gradeTxt(o)||'Raw'))}</small>${x.k.sold?'<span class="tag sold">Vendu</span>':'<span class="tag">En stock</span>'}</div>
+      <div class="nums"><b>${eur(x.k.cost)}</b><span class="mut">${x.k.sold?`vendu ${eur(num(o.sellPrice))}`:'coût'}</span></div></div>`}).join('')}`;
+}
+let recentAll=false;
 function renderStats(){
   const [lo,hi]=range();const t=totals(lo,hi);
   const P={all:'Depuis le début',month:'Ce mois',lastmonth:'Mois dernier',year:'Cette année',lastyear:'Année dernière'};
@@ -572,6 +583,7 @@ function renderStats(){
   const K=(key,label,val,cls='')=>`<div class="kpi" data-act="detail" data-k="${key}"><small>${label}</small><b class="${cls}">${val}</b></div>`;
   app.innerHTML=`<h2>Dashboard</h2>
   ${tresoCard()}
+  ${recentBuys()}
   <select id="per" style="margin:0 0 12px">${Object.entries(P).map(([k,l])=>`<option value="${k}" ${period===k?'selected':''}>${l}</option>`).join('')}</select>
   <div class="kpis">
     <div class="kpi hero" data-act="detail" data-k="net"><small>Bénéfice net</small><b class="${sgn(t.net)}">${eur(t.net)}</b><small>${t.net>=0?'Tu gagnes de l’argent':'Tu perds de l’argent'} · ROI ${pct(t.roi)}</small></div>
@@ -615,7 +627,11 @@ async function flushTreso(){const pend=TPENDING();if(!pend.length||!tresoOk())re
 function tresoSummary(){
   const S=snaps();const last=S[S.length-1];const t=totals();
   const reserve=data.frais.reduce((s,f)=>s+dueNext(f,30),0);
-  return{S,last,stock:t.stock,nbStock:t.nbStock,reserve,solde:last?num(last.amount):0,dispo:last?Math.max(0,num(last.amount)-reserve):0,patri:(last?num(last.amount):0)+t.stock};
+  const releve=last?num(last.amount):0;
+  /* Solde estimé aujourd'hui = dernier relevé + ventes − achats − gradation − frais enregistrés depuis */
+  const since=last?flowBetween(D(last.snapDate),new Date()):null;
+  const solde=last?releve+since.net:0;
+  return{S,last,releve,since,stock:t.stock,nbStock:t.nbStock,reserve,solde,dispo:last?Math.max(0,solde-reserve):0,patri:solde+t.stock};
 }
 function tresoChart(S){
   if(S.length<2)return'<div class="empty" style="padding:14px">Le graphique apparaît à partir de 2 relevés.</div>';
@@ -632,8 +648,8 @@ function tresoChart(S){
 function tresoCard(){const s=tresoSummary();
   return`<div class="card" data-act="goTreso" style="cursor:pointer">
     <h3 style="margin-top:0;display:flex;justify-content:space-between"><span>💰 Trésorerie Revolut</span><span class="mut">›</span></h3>
-    ${s.last?`<div class="row" style="gap:8px"><div><small class="mut">Solde</small><br><b style="font-size:20px">${eur(s.solde)}</b></div><div><small class="mut">Argent dehors (stock)</small><br><b style="font-size:20px">${eur(s.stock)}</b></div><div><small class="mut">À investir</small><br><b style="font-size:20px" class="pos">${eur(s.dispo)}</b></div></div>
-      <p class="hint">Relevé du ${fdate(s.last.snapDate)}. Touche pour mettre à jour.</p>`
+    ${s.last?`<div class="row" style="gap:8px"><div><small class="mut">Solde estimé aujourd’hui</small><br><b style="font-size:20px">${eur(s.solde)}</b></div><div><small class="mut">Argent dehors (stock)</small><br><b style="font-size:20px">${eur(s.stock)}</b></div><div><small class="mut">À investir</small><br><b style="font-size:20px" class="pos">${eur(s.dispo)}</b></div></div>
+      <p class="hint">Relevé du ${fdate(s.last.snapDate)} : ${eur(s.releve)}${s.since&&Math.abs(s.since.net)>0.004?` · depuis : +${eur(s.since.ventes)} ventes, −${eur(s.since.achats+s.since.grad)} achats${s.since.frais?`, −${eur(s.since.frais)} frais`:''}`:''}. Touche pour saisir un nouveau relevé.</p>`
       :'<p class="mut" style="margin:0">Saisis le solde de ton compte Revolut pour suivre ta trésorerie, l’argent immobilisé dans le stock et ce qui reste à investir.</p>'}
   </div>`}
 function renderTreso(){
@@ -649,7 +665,7 @@ function renderTreso(){
     <button class="btn pri big" id="tBtn">Enregistrer le solde</button>
   </form>
   ${s.last?`<div class="kpis" style="margin-bottom:12px">
-    <div class="kpi hero"><small>Solde Revolut au ${fdate(s.last.snapDate)}</small><b>${eur(s.solde)}</b>${delta!==null?`<small class="${sgn(delta)}">${delta>=0?'+':''}${eur(delta)} depuis le ${fdate(prev.snapDate)}</small>`:''}</div>
+    <div class="kpi hero"><small>Solde Revolut estimé aujourd’hui</small><b>${eur(s.solde)}</b><small>Relevé du ${fdate(s.last.snapDate)} : ${eur(s.releve)} ${s.since.net>=0?'+':'−'} ${eur(Math.abs(s.since.net))} (ventes ${eur(s.since.ventes)} − achats ${eur(s.since.achats+s.since.grad)} − frais ${eur(s.since.frais)} enregistrés depuis)</small>${delta!==null?`<small class="${sgn(delta)}">Relevés : ${delta>=0?'+':''}${eur(delta)} entre le ${fdate(prev.snapDate)} et le ${fdate(s.last.snapDate)}</small>`:''}</div>
     <div class="kpi" data-act="detail" data-k="stock"><small>Argent dehors (stock au prix de revient, ${s.nbStock})</small><b>${eur(s.stock)}</b></div>
     <div class="kpi"><small>Patrimoine (solde + stock)</small><b>${eur(s.patri)}</b></div>
     <div class="kpi"><small>Réserve frais (30 prochains jours)</small><b class="neg">−${eur(s.reserve)}</b></div>
@@ -1093,6 +1109,7 @@ document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;
   if(a==='detail'){closeDetail();detailKey=el.dataset.k;if(view==='stats')renderStats();else if(view==='treso'){const k=detailKey;showDetail(k,totals());}return}
   if(a==='closeDetail'){closeDetail();return}
+  if(a==='recentAll'){recentAll=!recentAll;renderStats();return}
   if(a==='cmd'){showCmd(el.dataset.k);return}
   if(a==='cmdSt'){setCmdStatus(el.dataset.s);return}
   if(a==='cfilter'){cfilter=el.dataset.k;renderCmds();return}
