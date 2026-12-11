@@ -5,8 +5,10 @@
  */
 const CARTES = ['ID', 'Achetée le', 'Type', 'Nom', 'Numéro', 'Série', 'Langue', 'Gradation', 'Note', 'Prix achat', 'Coût gradation', 'Prix vente', 'Vendue le', 'Bénéfice', 'Statut'];
 const CK = ['id', 'buyDate', 'type', 'name', 'number', 'set', 'lang', 'gradeCompany', 'grade', 'buyPrice', 'gradeCost', 'sellPrice', 'sellDate'];
-const ITEMS = ['ID', 'Acheté le', 'Catégorie', 'Nom', 'Série', 'Langue', 'Quantité', 'Prix achat', 'Prix vente', 'Vendu le', 'Bénéfice', 'Statut'];
+const ITEMS = ['ID', 'Acheté le', 'Catégorie', 'Nom', 'Série', 'Langue', 'Quantité', 'Prix achat', 'Prix vente', 'Vendu le', 'Bénéfice', 'Statut', 'Photo'];
+/* 'photo' (colonne M) = URL d'une image produit, remplie par Claude depuis les mails du bot. */
 const IK = ['id', 'buyDate', 'cat', 'name', 'set', 'lang', 'qty', 'buyPrice', 'sellPrice', 'sellDate'];
+const IK_READ = IK.concat(['bk', 'status', 'photo']);
 const BILAN_V = '3';
 const ANNONCES = ['ID', 'ID objet', 'Créée le', 'Objet', 'Demande', 'Réponse'];
 const AK = ['id', 'objId', 'date', 'objName', 'prompt', 'text'];
@@ -159,13 +161,13 @@ function read_() {
     const sh = ss.getSheetByName(name);
     const n = sh.getLastRow() - 1;
     if (n < 1) return [];
-    return sh.getRange(2, 1, n, keys.length).getValues().filter(r => r[0] !== '').map(r => {
+    return sh.getRange(2, 1, n, Math.min(keys.length, sh.getMaxColumns())).getValues().filter(r => r[0] !== '').map(r => {
       const o = {};
       keys.forEach((k, i) => { let v = r[i]; if (v instanceof Date) v = Utilities.formatDate(v, tz, 'yyyy-MM-dd'); o[k] = v; });
       return o;
     });
   };
-  return { ok: true, v: 7, cmds: readCmds_(tz), auto: typeof __POKETRADE_AUTO !== 'undefined' && __POKETRADE_AUTO === true, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK), frais: rd('Frais', FK), annonces: rd('Annonces', AK), treso: rd('Trésorerie', TK) };
+  return { ok: true, v: 7, cmds: readCmds_(tz), auto: typeof __POKETRADE_AUTO !== 'undefined' && __POKETRADE_AUTO === true, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK_READ).map(o => { delete o.bk; delete o.status; return o; }), frais: rd('Frais', FK), annonces: rd('Annonces', AK), treso: rd('Trésorerie', TK) };
 }
 
 /* Onglet « Commandes bot » (rempli par Claude depuis les mails du bot) : lu tel quel, l'ID = numéro de ligne. */

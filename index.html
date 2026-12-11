@@ -118,7 +118,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='4.2';
+const APP_VERSION='4.3';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -310,7 +310,8 @@ const oldBanner=()=>scriptOld()?`<div class="warn"><b>⚠ Ton script Google est 
 const noSheet=()=>oldBanner()+(getSheet()?'':`<div class="warn"><b>Connecte ton Google Sheet</b><br><span class="mut" style="font-size:13px">Sans ça, rien n'est enregistré.</span><br><br><button class="btn pri" data-act="goSettings">Configurer (5 min, une seule fois)</button></div>`);
 function gradeBadge(c){if(!c.gradeCompany||c.gradeCompany==='Non gradée'||!c.grade)return'<span class="gr raw">Raw</span>';
   const cls=c.grade==='10 Gold Label'?'gold':c.grade==='10 Black Label'?'black':'';return`<span class="gr ${cls}">${esc(c.gradeCompany)} ${esc(c.grade)}</span>`}
-const thumbHtml=(id,emoji)=>thumbs[id]?`<img class="thumb" src="${thumbs[id]}" alt="">`:`<div class="thumb">${emoji}</div>`;
+const okUrl=u=>/^https:\/\/[^\s"'<>]+$/.test(String(u||''));
+const thumbHtml=(id,emoji,url)=>thumbs[id]?`<img class="thumb" src="${thumbs[id]}" alt="">`:okUrl(url)?`<img class="thumb" src="${esc(url)}" alt="" style="object-fit:contain;background:#fff" onerror="this.outerHTML='<div class=thumb>${emoji}</div>'">`:`<div class="thumb">${emoji}</div>`;
 
 /* ---------- Calculs globaux (cartes + items) ---------- */
 const calcI=it=>{const cost=num(it.buyPrice);const sold=has(it.sellPrice);const profit=sold?num(it.sellPrice)-cost:null;return{cost,sold,profit,roi:sold&&cost>0?profit/cost:NaN}};
@@ -386,7 +387,7 @@ function renderItems(){
 function itemRow(i){
   const k=calcI(i);const q=num(i.qty)||1;
   const right=k.sold?`<b class="${sgn(k.profit)}">${k.profit>=0?'+':''}${eur(k.profit)}</b><span class="mut">vendu ${eur(num(i.sellPrice))}</span>`:`<b>${eur(k.cost)}</b><span class="mut">coût</span>`;
-  return`<div class="item" data-act="editItem" data-id="${esc(i.id)}">${thumbHtml(i.id,'📦')}
+  return`<div class="item" data-act="editItem" data-id="${esc(i.id)}">${thumbHtml(i.id,'📦',i.photo)}
     <div class="meta"><b>${esc(i.name||'Sans nom')}${q>1?` <span class="mut">×${q}</span>`:''}</b><small>${esc([i.set,i.lang].filter(Boolean).join(' · '))}</small><span class="gr raw">${esc(i.cat||'Item')}</span>${k.sold?'<span class="tag sold">Vendu</span>':''}</div>
     <div class="nums">${right}</div></div>`;
 }
