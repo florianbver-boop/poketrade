@@ -17,7 +17,7 @@ header h1 span{color:var(--acc)}
 #sync{font-size:12px;color:var(--mut)}
 main{max-width:760px;margin:0 auto;padding:14px 14px 100px}
 nav{position:fixed;bottom:0;left:0;right:0;z-index:5;background:#151820;border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;max-width:150px;background:none;border:0;color:var(--mut);padding:9px 0 10px;font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button{flex:1;min-width:0;max-width:150px;background:none;border:0;color:var(--mut);padding:9px 0 10px;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
 nav button b{font-size:19px;line-height:1}
 nav button.on{color:var(--acc)}
 nav button.add b{background:var(--acc);color:#111;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:22px}
@@ -97,6 +97,8 @@ ol{padding-left:20px;margin:6px 0}ol li{margin-bottom:6px}
 textarea{width:100%;height:120px;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:9px;font:12px monospace;padding:8px}
 a{color:var(--blue)}
 svg text{fill:var(--mut);font-size:10px}
+.st{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;margin-top:4px}
+.st.c{background:rgba(90,169,255,.15);color:var(--blue)}.st.e{background:rgba(255,173,71,.15);color:#ffad47}.st.l{background:rgba(62,207,142,.15);color:var(--pos)}.st.a{background:rgba(255,107,107,.15);color:var(--neg)}
 .hide{display:none!important}
 </style>
 </head>
@@ -109,13 +111,14 @@ svg text{fill:var(--mut);font-size:10px}
   <button data-v="choose" class="add"><b>＋</b>Ajouter</button>
   <button data-v="costs"><b>€</b>Frais</button>
   <button data-v="stats"><b>◔</b>Dashboard</button>
+  <button data-v="cmds"><b>📬</b>Commandes</button>
   <button data-v="vinted"><b>🏷️</b>Vinted</button>
 </nav>
 <div class="toast" id="toast"></div>
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='4.1';
+const APP_VERSION='4.2';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -159,7 +162,7 @@ try{const c=JSON.parse(LS.get('cache','null'));if(c)data={...data,...c,items:c.i
 const PENDING=()=>{try{return JSON.parse(LS.get('pending_items','[]'))}catch(e){return[]}};
 const setPending=a=>LS.set('pending_items',JSON.stringify(a));
 const scriptOld=()=>getSheet()&&data.v===undefined;
-function setData(j){data={treso:j.treso||[],v:j.v,auto:!!j.auto,cartes:j.cartes||[],items:[...(j.items||[]),...(j.v?[]:PENDING())],frais:j.frais||[],annonces:j.annonces||[],url:j.url||data.url};LS.set('cache',JSON.stringify(data));LS.set('synced',new Date().toISOString());syncInfo()}
+function setData(j){data={cmds:j.cmds||[],treso:j.treso||[],v:j.v,auto:!!j.auto,cartes:j.cartes||[],items:[...(j.items||[]),...(j.v?[]:PENDING())],frais:j.frais||[],annonces:j.annonces||[],url:j.url||data.url};LS.set('cache',JSON.stringify(data));LS.set('synced',new Date().toISOString());syncInfo()}
 function syncInfo(s){$('#sync').textContent=s||(getSheet()?'✓ Google Sheet':'⚠ Sheet non connecté')}
 const SHEET_HTML_ERR='Le script Google a répondu par une page web au lieu des données. Dans Apps Script : Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version, Accès : « Tout le monde » → Déployer.';
 async function readSheet(r){const t=await r.text();try{return JSON.parse(t)}catch(e){throw new Error(SHEET_HTML_ERR)}}
@@ -301,7 +304,7 @@ function go(v,id=null){if(typeof closeDetail==='function')closeDetail();view=v;i
 function render(){
   const tab={add:'home',additem:'items',settings:'',treso:'stats'}[view]??view;
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===tab));
-  ({home:renderHome,items:renderItems,choose:renderChoose,add:renderForm,additem:renderItemForm,costs:renderCosts,stats:renderStats,treso:renderTreso,vinted:renderVinted,settings:renderSettings})[view]();
+  ({home:renderHome,items:renderItems,choose:renderChoose,add:renderForm,additem:renderItemForm,costs:renderCosts,stats:renderStats,treso:renderTreso,cmds:renderCmds,vinted:renderVinted,settings:renderSettings})[view]();
 }
 const oldBanner=()=>scriptOld()?`<div class="warn"><b>⚠ Ton script Google est trop ancien</b><br><span style="font-size:13px">Les items ne peuvent pas être enregistrés et le Bilan du Sheet affiche #ERROR!. Recolle le code (⚙︎ Réglages → Comment obtenir cette URL) puis Déployer → Gérer les déploiements → ✏️ → Nouvelle version.${PENDING().length?`<br><b>${PENDING().length} item(s) en attente</b> sur ce téléphone, envoyé(s) automatiquement après la mise à jour.`:''}</span><br><br><button class="btn pri" data-act="goSettings">Voir la marche à suivre</button></div>`:'';
 const noSheet=()=>oldBanner()+(getSheet()?'':`<div class="warn"><b>Connecte ton Google Sheet</b><br><span class="mut" style="font-size:13px">Sans ça, rien n'est enregistré.</span><br><br><button class="btn pri" data-act="goSettings">Configurer (5 min, une seule fois)</button></div>`);
@@ -1033,12 +1036,65 @@ async function vintedGenerate(){
   }catch(err){vinted.err=(noWeb?`Recherche web refusée (${noWeb}), puis échec sans recherche web : `:'')+err.message}
   finally{vinted.busy=false;renderVinted();const o=$('#vOut');if(o&&(vinted.out||vinted.err))o.scrollIntoView({behavior:'smooth'})}
 }
+
+/* ---------- Commandes du bot (onglet « Commandes bot » du Sheet) ---------- */
+const CMD_ST=[['Confirmée','c','🔵'],['Expédiée','e','🟠'],['Livrée','l','🟢'],['Annulée','a','🔴']];
+const stCls=s=>(CMD_ST.find(x=>x[0]===s)||['','c'])[1];
+let cfilter='open',cmdOpen=null;
+const cmdKey=c=>c.row+'|'+c.order;
+const dFR=s=>{const m=String(s||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);return m?new Date(+m[3],m[2]-1,+m[1]):D(s)};
+function renderCmds(){
+  const all=(data.cmds||[]);
+  const by=Object.fromEntries(CMD_ST.map(([s])=>[s,all.filter(c=>c.status===s)]));
+  const sum=l=>l.reduce((t,c)=>t+num(c.amount),0);
+  const open=[...by['Confirmée'],...by['Expédiée']];
+  let list=cfilter==='open'?open:cfilter==='all'?all:by[cfilter]||[];
+  list=list.slice().sort((a,b)=>(dFR(b.date)||0)-(dFR(a.date)||0));
+  const alerts=all.filter(c=>/⚠|échec|retard/i.test(c.notes||''));
+  const old=getSheet()&&(data.v||0)<7;
+  app.innerHTML=`${noSheet()}
+  ${old?`<div class="warn"><b>Script Google en cours de mise à jour</b><br><span style="font-size:13px">Les commandes s'affichent dès que ton script a récupéré la nouvelle version (jusqu'à 5 min). Appuie sur ⟳ un peu plus tard.</span></div>`:''}
+  <div class="kpis" style="margin-bottom:12px">
+    <div class="kpi hero"><small>En cours (confirmées + expédiées)</small><b>${eur(sum(open))}</b><small>${open.length} commande(s)</small></div>
+    ${CMD_ST.map(([s,k,e])=>`<div class="kpi" data-act="cfilter" data-k="${s}"><small>${e} ${s}s</small><b>${by[s].length}</b><small>${eur(sum(by[s]))}</small></div>`).join('')}
+  </div>
+  ${alerts.length?`<div class="warn"><b>⚠ À traiter</b>${alerts.map(c=>`<div class="drow" data-act="cmd" data-k="${esc(cmdKey(c))}"><div class="l"><b>${esc(c.product)}</b><small>${esc(c.notes)}</small></div><div class="a">›</div></div>`).join('')}</div>`:''}
+  <div class="bar" style="margin-bottom:10px">${[['open','En cours'],['all','Toutes'],...CMD_ST.map(([s])=>[s,s+'s'])].map(([k,l])=>`<button class="chip ${cfilter===k?'on':''}" data-act="cfilter" data-k="${esc(k)}">${l}</button>`).join('')}
+    <button class="chip" data-act="refresh" style="margin-left:auto">⟳</button></div>
+  ${list.length?list.map(cmdRow).join(''):`<div class="empty">${all.length?'Aucune commande dans ce filtre.':'Aucune commande pour l’instant.<br><small>Claude remplit l’onglet « Commandes bot » à partir des mails de ton bot.</small>'}</div>`}`;
+}
+function cmdRow(c){
+  return`<div class="item" data-act="cmd" data-k="${esc(cmdKey(c))}"><div class="thumb" style="height:50px">📬</div>
+    <div class="meta"><b>${esc(c.product||'Commande')}${num(c.qty)>1?` <span class="mut">×${num(c.qty)}</span>`:''}</b><small>${esc([c.site,c.date].filter(Boolean).join(' · '))}</small><small>${c.order&&c.order!=='—'?'N° '+esc(c.order):esc(c.tracking?c.carrier+' '+c.tracking:'')}</small><span class="st ${stCls(c.status)}">${esc(c.status||'?')}</span>${/⚠/.test(c.notes||'')?'<span class="tag" style="color:var(--acc)">⚠</span>':''}</div>
+    <div class="nums"><b>${has(c.amount)?eur(num(c.amount)):'—'}</b></div></div>`;
+}
+function showCmd(k){
+  const c=(data.cmds||[]).find(x=>cmdKey(x)===k);if(!c)return;cmdOpen=k;closeDetail();
+  const m=document.createElement('div');m.className='modal';m.id='modal';
+  const line=(l,v)=>v||v===0?`<div class="drow"><div class="l"><small>${l}</small></div><div class="a">${v}</div></div>`:'';
+  m.innerHTML=`<div class="sheet"><h2><span>${esc(c.product||'Commande')}</span><button class="btn" data-act="closeDetail">✕</button></h2>
+    ${line('Site',esc(c.site))}${line('N° commande',esc(c.order))}${line('Date',esc(c.date))}${line('Quantité',esc(c.qty))}${line('Montant',has(c.amount)?eur(num(c.amount)):'')}
+    ${line('Transporteur',esc(c.carrier))}${line('N° de suivi',esc(c.tracking))}${line('Dernière mise à jour',esc(c.updated))}
+    ${c.notes?`<div class="warn" style="margin-top:12px;font-size:14px">${esc(c.notes)}</div>`:''}
+    <h3>Changer le statut</h3>
+    <div class="chips">${CMD_ST.map(([s,cl,e])=>`<button class="chip ${c.status===s?'on':''}" data-act="cmdSt" data-s="${s}">${e} ${s}</button>`).join('')}</div>
+    <div class="bar" style="margin-top:16px">${/^https:\/\/mail\.google\.com\//.test(c.link||'')?`<a class="btn" href="${esc(c.link)}" target="_blank" rel="noopener">✉️ Voir le mail</a>`:''}</div>
+  </div>`;
+  m.addEventListener('click',e=>{if(e.target===m)closeDetail()});document.body.appendChild(m);
+}
+async function setCmdStatus(s){
+  const c=(data.cmds||[]).find(x=>cmdKey(x)===cmdOpen);if(!c||c.status===s)return;
+  try{await sheetPost('saveCmd',{data:{row:c.row,order:c.order,status:s}});toast('✓ '+s);closeDetail();renderCmds()}catch(err){toast('Erreur : '+err.message)}
+}
 /* ---------- Événements ---------- */
 document.addEventListener('click',async e=>{
   const n=e.target.closest('#nav button');if(n){go(n.dataset.v);return}
   const el=e.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;
   if(a==='detail'){closeDetail();detailKey=el.dataset.k;if(view==='stats')renderStats();else if(view==='treso'){const k=detailKey;showDetail(k,totals());}return}
   if(a==='closeDetail'){closeDetail();return}
+  if(a==='cmd'){showCmd(el.dataset.k);return}
+  if(a==='cmdSt'){setCmdStatus(el.dataset.s);return}
+  if(a==='cfilter'){cfilter=el.dataset.k;renderCmds();return}
   if(a==='costEditGo'){closeDetail();costEdit=el.dataset.id;go('costs');return}
   if($('#modal')&&(a==='edit'||a==='editItem'))closeDetail();
   if(a==='toVinted'){vinted.objId=el.dataset.id;vinted.photos=[];vinted.out=null;go('vinted');return}

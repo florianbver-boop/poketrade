@@ -14,6 +14,9 @@ const TRESO = ['ID', 'Date', 'Solde Revolut', 'Note'];
 const TK = ['id', 'snapDate', 'amount', 'note'];
 const FRAIS = ['ID', 'Nom', 'Catégorie', 'Montant', 'Fréquence', 'Début', 'Fin', 'Total payé'];
 const FK = ['id', 'name', 'cat', 'amount', 'freq', 'start', 'end'];
+const CMD_SHEET = 'Commandes bot';
+const CMDK = ['date', 'site', 'order', 'product', 'qty', 'amount', 'status', 'carrier', 'tracking', 'updated', 'link', 'notes'];
+const CMD_STATUS = ['Confirmée', 'Expédiée', 'Livrée', 'Annulée'];
 const MONEY = '#,##0.00 "€"';
 const PROFIT = '#,##0.00 "€";[Red]-#,##0.00 "€"';
 
@@ -162,7 +165,35 @@ function read_() {
       return o;
     });
   };
-  return { ok: true, v: 6, auto: typeof __POKETRADE_AUTO !== 'undefined' && __POKETRADE_AUTO === true, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK), frais: rd('Frais', FK), annonces: rd('Annonces', AK), treso: rd('Trésorerie', TK) };
+  return { ok: true, v: 7, cmds: readCmds_(tz), auto: typeof __POKETRADE_AUTO !== 'undefined' && __POKETRADE_AUTO === true, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK), frais: rd('Frais', FK), annonces: rd('Annonces', AK), treso: rd('Trésorerie', TK) };
+}
+
+/* Onglet « Commandes bot » (rempli par Claude depuis les mails du bot) : lu tel quel, l'ID = numéro de ligne. */
+function readCmds_(tz) {
+  const sh = ss_().getSheetByName(CMD_SHEET);
+  if (!sh) return [];
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return [];
+  const out = [];
+  sh.getRange(2, 1, n, CMDK.length).getValues().forEach((r, i) => {
+    if (r[1] === '' && r[2] === '' && r[3] === '') return;
+    const o = { row: i + 2 };
+    CMDK.forEach((k, j) => { let v = r[j]; if (v instanceof Date) v = Utilities.formatDate(v, tz, 'dd/MM/yyyy'); o[k] = v; });
+    out.push(o);
+  });
+  return out;
+}
+
+function saveCmd_(d) {
+  const sh = ss_().getSheetByName(CMD_SHEET);
+  if (!sh) throw new Error('Onglet « ' + CMD_SHEET + ' » introuvable');
+  const r = Number(d.row);
+  if (!(r >= 2) || r > sh.getLastRow()) throw new Error('Ligne introuvable');
+  if (String(sh.getRange(r, 3).getValue()) !== String(d.order)) throw new Error('Le Sheet a changé : actualise l’app (⟳) puis réessaie');
+  if (CMD_STATUS.indexOf(d.status) < 0) throw new Error('Statut inconnu');
+  sh.getRange(r, 7).setValue(d.status);
+  sh.getRange(r, 10).setValue(Utilities.formatDate(new Date(), ss_().getSpreadsheetTimeZone(), 'dd/MM/yyyy'));
+  if (d.notes !== undefined) sh.getRange(r, 12).setValue(String(d.notes));
 }
 
 function cell_(k, v) {
@@ -233,6 +264,7 @@ function doPost(e) {
     else if (req.action === 'deleteTreso') del_('Trésorerie', req.id);
     else if (req.action === 'saveCost') upsert_('Frais', FK, req.data);
     else if (req.action === 'deleteCost') del_('Frais', req.id);
+    else if (req.action === 'saveCmd') saveCmd_(req.data);
     else if (req.action === 'saveAnnonce') upsert_('Annonces', AK, req.data);
     else if (req.action === 'deleteAnnonce') del_('Annonces', req.id);
     else throw new Error('Action inconnue : ' + req.action);
