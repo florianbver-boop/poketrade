@@ -99,6 +99,8 @@ a{color:var(--blue)}
 svg text{fill:var(--mut);font-size:10px}
 .st{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;margin-top:4px}
 .st.c{background:rgba(90,169,255,.15);color:var(--blue)}.st.e{background:rgba(255,173,71,.15);color:#ffad47}.st.l{background:rgba(62,207,142,.15);color:var(--pos)}.st.a{background:rgba(255,107,107,.15);color:var(--neg)}
+.tag.red{color:#fff;background:var(--neg);border-color:var(--neg);font-weight:700}.tag.ship{color:#ffad47;border-color:rgba(255,173,71,.5)}
+.item.red{border-color:var(--neg);background:rgba(255,107,107,.08)}
 .hide{display:none!important}
 </style>
 </head>
@@ -118,7 +120,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='4.4';
+const APP_VERSION='4.5';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -357,11 +359,17 @@ function renderHome(){
     <button class="chip" data-act="refresh" style="margin-left:auto">⟳</button></div>
   ${list.length?list.map(row).join(''):'<div class="empty">Aucune carte pour l’instant.</div>'}`;
 }
+/* Infos manquantes (en rouge) et statut de livraison des achats du bot */
+function missing(o){const m=[];if(has(o.sellPrice)&&!has(o.buyPrice))m.push('Prix d’achat à saisir');if(o.sellDate&&!has(o.sellPrice))m.push('Prix de vente à saisir');return m}
+const missTags=o=>missing(o).map(t=>`<span class="tag red">⚠ ${t}</span>`).join('');
+function shipState(o){const l=(data.cmds||[]).filter(c=>c.itemId&&String(c.itemId)===String(o.id)&&c.status!=='Annulée');if(!l.length)return'';
+  if(l.some(c=>c.status==='Confirmée'))return'Commandé';if(l.some(c=>c.status==='Expédiée'))return'En livraison';return''}
+const stockTag=(o,sold)=>{if(sold)return'';const s=shipState(o);return s?`<span class="tag ship">🚚 ${s}</span>`:'<span class="tag">En stock</span>'};
 function row(c){
   const k=calc(c);
   const right=k.sold?`<b class="${sgn(k.profit)}">${k.profit>=0?'+':''}${eur(k.profit)}</b><span class="mut">vendue ${eur(num(c.sellPrice))}</span>`:`<b>${eur(k.cost)}</b><span class="mut">coût</span>`;
-  return`<div class="item" data-act="edit" data-id="${esc(c.id)}">${thumbHtml(c.id,'🃏')}
-    <div class="meta"><b>${esc(c.name||'Sans nom')}</b><small>${esc([c.number,c.set,c.lang].filter(Boolean).join(' · '))}</small>${gradeBadge(c)}${k.sold?'<span class="tag sold">Vendue</span>':''}</div>
+  return`<div class="item${missing(c).length?' red':''}" data-act="edit" data-id="${esc(c.id)}">${thumbHtml(c.id,'🃏')}
+    <div class="meta"><b>${esc(c.name||'Sans nom')}</b><small>${esc([c.number,c.set,c.lang].filter(Boolean).join(' · '))}</small>${gradeBadge(c)}${k.sold?'<span class="tag sold">Vendue</span>':''}${missTags(c)}</div>
     <div class="nums">${right}</div></div>`;
 }
 
@@ -387,8 +395,8 @@ function renderItems(){
 function itemRow(i){
   const k=calcI(i);const q=num(i.qty)||1;
   const right=k.sold?`<b class="${sgn(k.profit)}">${k.profit>=0?'+':''}${eur(k.profit)}</b><span class="mut">vendu ${eur(num(i.sellPrice))}</span>`:`<b>${eur(k.cost)}</b><span class="mut">coût</span>`;
-  return`<div class="item" data-act="editItem" data-id="${esc(i.id)}">${thumbHtml(i.id,'📦',i.photo)}
-    <div class="meta"><b>${esc(i.name||'Sans nom')}${q>1?` <span class="mut">×${q}</span>`:''}</b><small>${esc([i.set,i.lang].filter(Boolean).join(' · '))}</small><span class="gr raw">${esc(i.cat||'Item')}</span>${k.sold?'<span class="tag sold">Vendu</span>':''}</div>
+  return`<div class="item${missing(i).length?' red':''}" data-act="editItem" data-id="${esc(i.id)}">${thumbHtml(i.id,'📦',i.photo)}
+    <div class="meta"><b>${esc(i.name||'Sans nom')}${q>1?` <span class="mut">×${q}</span>`:''}</b><small>${esc([i.set,i.lang].filter(Boolean).join(' · '))}</small><span class="gr raw">${esc(i.cat||'Item')}</span>${k.sold?'<span class="tag sold">Vendu</span>':stockTag(i,false)}${missTags(i)}</div>
     <div class="nums">${right}</div></div>`;
 }
 
@@ -561,14 +569,20 @@ function renderCosts(){
 /* ---------- Bilan ---------- */
 function range(){const n=new Date(),y=n.getFullYear(),m=n.getMonth();
   return{all:[null,null],month:[new Date(y,m,1),new Date(y,m+1,0,23,59,59)],lastmonth:[new Date(y,m-1,1),new Date(y,m,0,23,59,59)],year:[new Date(y,0,1),new Date(y,11,31,23,59,59)],lastyear:[new Date(y-1,0,1),new Date(y-1,11,31,23,59,59)]}[period]}
+function todoCard(){
+  const l=allObjects().filter(x=>missing(x.o).length);if(!l.length)return'';
+  return`<div class="card" style="border-color:var(--neg);background:rgba(255,107,107,.08)"><h3 style="margin-top:0;color:var(--neg)">⚠ À compléter (${l.length})</h3>
+  <p class="hint" style="margin:0 0 6px">Ventes trouvées dans tes mails Vinted sans prix d’achat (ou sans prix de vente). Touche une ligne pour compléter, sinon ton bénéfice est faussé.</p>
+  ${l.map(x=>`<div class="drow" data-act="${x.kind==='item'?'editItem':'edit'}" data-id="${esc(x.o.id)}"><div class="l"><b>${esc(x.o.name)}${x.kind==='card'&&x.o.number?' '+esc(x.o.number):''}</b><small class="neg">${missing(x.o).join(' · ')}${has(x.o.sellPrice)?' · vendu '+eur(num(x.o.sellPrice))+' le '+fdate(x.o.sellDate):''}</small></div><div class="a">›</div></div>`).join('')}</div>`;
+}
 function recentBuys(){
   const list=allObjects().filter(x=>D(x.o.buyDate)).sort((a,b)=>String(b.o.buyDate).localeCompare(String(a.o.buyDate))||String(b.o.id).localeCompare(String(a.o.id)));
   if(!list.length)return'';
   const show=list.slice(0,recentAll?30:6);
   return`<h3 style="display:flex;justify-content:space-between"><span>🛒 Derniers achats</span>${list.length>6?`<button class="chip" data-act="recentAll" style="margin:0;padding:3px 10px">${recentAll?'Moins':'Voir plus'}</button>`:''}</h3>
   ${show.map(x=>{const o=x.o,item=x.kind==='item',q=num(o.qty)||1;
-    return`<div class="item" data-act="${item?'editItem':'edit'}" data-id="${esc(o.id)}">${thumbHtml(o.id,item?'📦':'🃏',o.photo)}
-      <div class="meta"><b>${esc(o.name||'Sans nom')}${item&&q>1?` <span class="mut">×${q}</span>`:''}</b><small>${fdate(o.buyDate)} · ${esc(item?(o.cat||'Item'):(gradeTxt(o)||'Raw'))}</small>${x.k.sold?'<span class="tag sold">Vendu</span>':'<span class="tag">En stock</span>'}</div>
+    return`<div class="item${missing(o).length?' red':''}" data-act="${item?'editItem':'edit'}" data-id="${esc(o.id)}">${thumbHtml(o.id,item?'📦':'🃏',o.photo)}
+      <div class="meta"><b>${esc(o.name||'Sans nom')}${item&&q>1?` <span class="mut">×${q}</span>`:''}</b><small>${fdate(o.buyDate)} · ${esc(item?(o.cat||'Item'):(gradeTxt(o)||'Raw'))}</small>${x.k.sold?'<span class="tag sold">Vendu</span>':stockTag(o,false)}${missTags(o)}</div>
       <div class="nums"><b>${eur(x.k.cost)}</b><span class="mut">${x.k.sold?`vendu ${eur(num(o.sellPrice))}`:'coût'}</span></div></div>`}).join('')}`;
 }
 let recentAll=false;
@@ -582,6 +596,7 @@ function renderStats(){
   const st={c:t.stockL.filter(x=>x.kind==='card'),i:t.stockL.filter(x=>x.kind==='item')};
   const K=(key,label,val,cls='')=>`<div class="kpi" data-act="detail" data-k="${key}"><small>${label}</small><b class="${cls}">${val}</b></div>`;
   app.innerHTML=`<h2>Dashboard</h2>
+  ${todoCard()}
   ${tresoCard()}
   ${recentBuys()}
   <select id="per" style="margin:0 0 12px">${Object.entries(P).map(([k,l])=>`<option value="${k}" ${period===k?'selected':''}>${l}</option>`).join('')}</select>

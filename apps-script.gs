@@ -17,7 +17,7 @@ const TK = ['id', 'snapDate', 'amount', 'note'];
 const FRAIS = ['ID', 'Nom', 'Catégorie', 'Montant', 'Fréquence', 'Début', 'Fin', 'Total payé'];
 const FK = ['id', 'name', 'cat', 'amount', 'freq', 'start', 'end'];
 const CMD_SHEET = 'Commandes bot';
-const CMDK = ['date', 'site', 'order', 'product', 'qty', 'amount', 'status', 'carrier', 'tracking', 'updated', 'link', 'notes'];
+const CMDK = ['date', 'site', 'order', 'product', 'qty', 'amount', 'status', 'carrier', 'tracking', 'updated', 'link', 'notes', 'itemId'];
 const CMD_STATUS = ['Confirmée', 'Expédiée', 'Livrée', 'Annulée'];
 const MONEY = '#,##0.00 "€"';
 const PROFIT = '#,##0.00 "€";[Red]-#,##0.00 "€"';
@@ -177,7 +177,7 @@ function readCmds_(tz) {
   const n = sh.getLastRow() - 1;
   if (n < 1) return [];
   const out = [];
-  sh.getRange(2, 1, n, CMDK.length).getValues().forEach((r, i) => {
+  sh.getRange(2, 1, n, Math.min(CMDK.length, sh.getMaxColumns())).getValues().forEach((r, i) => {
     if (r[1] === '' && r[2] === '' && r[3] === '') return;
     const o = { row: i + 2 };
     CMDK.forEach((k, j) => { let v = r[j]; if (v instanceof Date) v = Utilities.formatDate(v, tz, 'dd/MM/yyyy'); o[k] = v; });
