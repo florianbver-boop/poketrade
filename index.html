@@ -52,6 +52,7 @@ input:focus,select:focus{outline:2px solid var(--acc);outline-offset:-1px}
 .pchip.main{grid-column:1/-1;border-color:rgba(255,203,5,.5)}
 textarea.paste{height:160px;font:13px/1.4 system-ui,-apple-system,sans-serif}
 .vblock pre{white-space:pre-wrap;font:14px/1.45 system-ui,-apple-system,sans-serif;margin:0 0 8px}
+.tag.step{cursor:pointer}.toast.on{pointer-events:auto}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:30;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--card);border:1px solid var(--line);width:100%;max-width:760px;max-height:86vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .sheet h2{display:flex;align-items:center;gap:8px}.sheet h2 span{flex:1}
@@ -105,7 +106,7 @@ svg text{fill:var(--mut);font-size:10px}
 </style>
 </head>
 <body>
-<header><h1>Poke<span>Trade</span> <small id="ver" style="font-size:11px;color:var(--mut);font-weight:500"></small></h1><span id="sync"></span><button id="setBtn" data-act="goSettings" style="background:none;border:0;color:var(--mut);font-size:20px;padding:0 0 0 8px;cursor:pointer" aria-label="Réglages">⚙︎</button></header>
+<header><button id="backBtn" data-act="back" aria-label="Retour" style="visibility:hidden;background:none;border:0;color:var(--txt);font-size:22px;padding:0 10px 0 0;cursor:pointer">←</button><h1>Poke<span>Trade</span> <small id="ver" style="font-size:11px;color:var(--mut);font-weight:500"></small></h1><span id="sync"></span><button id="setBtn" data-act="goSettings" style="background:none;border:0;color:var(--mut);font-size:20px;padding:0 0 0 8px;cursor:pointer" aria-label="Réglages">⚙︎</button></header>
 <main id="app"></main>
 <nav id="nav">
   <button data-v="home"><b>🃏</b>Cartes</button>
@@ -120,7 +121,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='5.1';
+const APP_VERSION='5.2';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -302,7 +303,15 @@ function resize(img,max,q){const s=Math.min(1,max/Math.max(img.naturalWidth,img.
 let view='stats',editId=null,draft=null,costEdit=null,period='all',filter='all',ifilter='all',busy=false;
 const app=$('#app');
 const newDraft=()=>({thumb:null,big:null,results:[],picked:-1});
-function go(v,id=null){if(typeof closeDetail==='function')closeDetail();view=v;if(v==='add'||v==='additem'){editId=id;draft=newDraft()}render();scrollTo(0,0)}
+let navStack=[];
+function go(v,id=null,isBack){if(typeof closeDetail==='function')closeDetail();
+  if(!isBack&&(view!==v||editId!==id)){navStack.push({v:view,id:editId});if(navStack.length>30)navStack.shift();try{history.pushState({pt:1},'')}catch(e){}}
+  view=v;if(v==='add'||v==='additem'){editId=id;draft=newDraft()}render();scrollTo(0,0);const bb=$('#backBtn');if(bb)bb.style.visibility=navStack.length?'visible':'hidden'}
+function goBack(fromPop){if($('#modal')){closeDetail();if(fromPop)try{history.pushState({pt:1},'')}catch(e){};return}
+  const p=navStack.pop();if(!p){if(!fromPop)toast('Tu es déjà au début');return}
+  go(p.v,p.id,true);if(!fromPop){popSkip=true;try{history.back()}catch(e){popSkip=false}}}
+let popSkip=false;
+window.addEventListener('popstate',()=>{if(popSkip){popSkip=false;return}goBack(true)});
 function render(){
   const tab={add:'home',additem:'items',settings:'',treso:'stats'}[view]??view;
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===tab));
@@ -373,21 +382,50 @@ const STEPS=['Achat','Confirmé','Expédié','Livré','Vendu','Vendu payé'];
 const CMD2STEP={'Confirmée':'Confirmé','Expédiée':'Expédié','Livrée':'Livré'};
 function stepOf(o){const t=today();
   if(has(o.sellPrice)){
+    if(o.pay==='Reçu')return'Vendu payé';
     if(o.paidDate)return String(o.paidDate).slice(0,10)<=t?'Vendu payé':'Vendu';
     if(o.pay==='Reçu'||o.step==='Vendu payé')return'Vendu payé';
     if(!o.pay&&!o.step){const d=D(o.sellDate);if(!d||(new Date()-d)>30*864e5)return'Vendu payé'}
     return'Vendu'}
   const l=cmdsOf(o).filter(c=>c.status!=='Annulée');
-  if(l.length){const r={'Achat':0,'Confirmé':1,'Expédié':2,'Livré':3};return l.map(c=>CMD2STEP[c.status]||'Achat').sort((a,b)=>r[a]-r[b])[0]}
+  const r={'Achat':0,'Confirmé':1,'Expédié':2,'Livré':3};
+  if(l.length){const fc=l.map(c=>CMD2STEP[c.status]||'Achat').sort((a,b)=>r[a]-r[b])[0];return r[o.step]>r[fc]?o.step:fc}
   if(o.step&&STEPS.indexOf(o.step)>=0&&STEPS.indexOf(o.step)<4)return o.step;
   return'Livré'}
 function payOf(o){if(stepOf(o)==='Vendu payé')return'paid';const p=String(o.pay||'');if(/litige/i.test(p))return'litige';if(/porte/i.test(p))return'wallet';if(/virement/i.test(p))return'virement';return'acheteur'}
 const PAYL={acheteur:'⏳ chez l’acheteur',wallet:'💰 porte-monnaie Vinted',virement:'🏦 virement en cours',litige:'⚠ litige (paiement bloqué)'};
 function stepTag(o){const s=stepOf(o);const c=cmdsOf(o)[0];const warn=c&&/récupérer/i.test(c.notes||'');
-  if(s==='Vendu payé')return`<span class="tag sold">✅ Vendu payé</span>`;
-  if(s==='Vendu'){const p=payOf(o);const t=p==='virement'&&o.paidDate?'🏦 virement → '+fdate(o.paidDate).slice(0,5):PAYL[p];return`<span class="tag ${p==='litige'?'red':'pend'}">Vendu · ${t}</span>`}
+  const at=`data-act="stepPick" data-id="${esc(o.id)}" role="button" title="Changer l’étape"`;
+  if(s==='Vendu payé')return`<span class="tag sold step" ${at}>✅ Vendu payé ▾</span>`;
+  if(s==='Vendu'){const p=payOf(o);const t=p==='virement'&&o.paidDate?'🏦 virement → '+fdate(o.paidDate).slice(0,5):PAYL[p];return`<span class="tag step ${p==='litige'?'red':'pend'}" ${at}>Vendu · ${t} ▾</span>`}
   const ic={'Achat':'🛒','Confirmé':'🧾','Expédié':'🚚','Livré':'📦'};
-  return`<span class="tag ${s==='Livré'?'':'ship'}">${ic[s]} ${s}${s==='Livré'?' · en stock':''}${warn&&s!=='Livré'?' · ⚠ à récupérer':''}</span>`}
+  return`<span class="tag step ${s==='Livré'?'':'ship'}" ${at}>${ic[s]} ${s}${s==='Livré'?' · en stock':''}${warn&&s!=='Livré'?' · ⚠ à récupérer':''} ▾</span>`}
+/* Changer l'étape depuis la liste (sans ouvrir la fiche), avec annulation */
+const findObj=id=>{const i=data.items.find(x=>String(x.id)===String(id));if(i)return{o:i,kind:'item'};const c=data.cartes.find(x=>String(x.id)===String(id));return c?{o:c,kind:'card'}:null};
+let undoStack=[];
+function stepPicker(id){const f=findObj(id);if(!f)return;const o=f.o,cur=stepOf(o),sold=has(o.sellPrice);
+  closeDetail();const m=document.createElement('div');m.className='modal';m.id='modal';
+  const list=sold?['Vendu','Vendu payé']:['Achat','Confirmé','Expédié','Livré','Vendu'];
+  const lab={'Achat':'🛒 Achat','Confirmé':'🧾 Confirmé','Expédié':'🚚 Expédié','Livré':'📦 Livré · en stock','Vendu':sold?'⏳ Vendu · pas encore payé':'🏷️ Vendu… (saisir le prix)','Vendu payé':'✅ Vendu payé · argent sur mon compte'};
+  m.innerHTML=`<div class="sheet"><h2><span>${esc(o.name||'Article')}</span><button class="btn" data-act="closeDetail">✕</button></h2>
+    <p class="mut" style="margin-top:0">Étape actuelle : <b>${cur}</b>${sold&&cur==='Vendu'?' — '+PAYL[payOf(o)]:''}</p>
+    ${list.map(s=>`<button class="btn big ${s===cur?'pri':''}" style="margin-bottom:8px;text-align:left" data-act="stepSet" data-id="${esc(o.id)}" data-s="${s}">${lab[s]}</button>`).join('')}
+    ${sold?'':'<p class="hint">Pour une vente, la fiche s’ouvre pour saisir le prix de vente.</p>'}</div>`;
+  m.addEventListener('click',e=>{if(e.target===m)closeDetail()});document.body.appendChild(m)}
+async function setStep(id,step,restore){const f=findObj(id);if(!f)return;const o=f.o;
+  if(!restore&&step==='Vendu'&&!has(o.sellPrice)){closeDetail();go(f.kind==='item'?'additem':'add',id);return}
+  if(!restore&&step===stepOf(o)){closeDetail();return}
+  const prev={step:o.step||'',pay:o.pay||'',paidDate:o.paidDate||''};
+  let send={kind:f.kind,id:o.id,step};
+  if(restore){Object.assign(o,restore);send={kind:f.kind,id:o.id,step:restore.step||stepOf(o),pay:restore.pay,paidDate:restore.paidDate,restore:true}}
+  else{o.step=step;if(step==='Vendu payé'){o.pay='Reçu';o.paidDate=today()}else if(step==='Vendu'){if(o.pay==='Reçu'||!o.pay){o.pay='Attente acheteur';o.paidDate=''}}else{o.pay='';o.paidDate=''}
+    undoStack.push({id:o.id,name:o.name,prev});if(undoStack.length>20)undoStack.shift()}
+  closeDetail();render();
+  if(!restore)undoToast('✓ '+(o.name||'Article')+' → '+step);else toast('↩ Modification annulée');
+  try{if(!(data.v>=9))throw new Error('script Google pas encore à jour (v'+(data.v||'?')+')');await sheetPost('setStep',{data:send});render()}
+  catch(err){toast('⚠ Pas enregistré dans le Sheet : '+err.message)}}
+function undoToast(m){const t=$('#toast');t.innerHTML=`${esc(m)} <button class="btn sm" data-act="undo" style="margin-left:8px">↩ Annuler</button>`;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),6000)}
+function undoLast(){const u=undoStack.pop();if(!u){toast('Rien à annuler');return}$('#toast').classList.remove('on');setStep(u.id,null,u.prev)}
 const infoLine=o=>o.info?`<small class="mut">${esc(o.info)}</small>`:'';
 function row(c){
   const k=calc(c);
@@ -1215,6 +1253,10 @@ document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;
   if(a==='detail'){closeDetail();detailKey=el.dataset.k;if(view==='stats')renderStats();else if(view==='treso'){const k=detailKey;showDetail(k,totals());}return}
   if(a==='closeDetail'){closeDetail();return}
+  if(a==='stepPick'){e.stopPropagation();stepPicker(el.dataset.id);return}
+  if(a==='stepSet'){setStep(el.dataset.id,el.dataset.s);return}
+  if(a==='undo'){undoLast();return}
+  if(a==='back'){goBack();return}
   if(a==='recentAll'){recentAll=!recentAll;renderStats();return}
   if(a==='syncMails'){syncMails();return}
   if(a==='cmd'){showCmd(el.dataset.k);return}

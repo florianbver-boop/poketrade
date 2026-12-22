@@ -859,9 +859,15 @@ function stepWrite_(kind, d) {
   if (r < 0) return;
   const c = STEP_COL[kind];
   sh.getRange(r, c).setValue(d.step);
+  if (d.restore) {  /* annulation depuis l'app : on remet exactement l'état d'avant */
+    sh.getRange(r, c + 1).setValue(d.pay || '');
+    sh.getRange(r, c + 2).setValue(d.paidDate ? cell_('paidDate', d.paidDate) : '').setNumberFormat('dd/mm/yyyy');
+    return;
+  }
   if (d.step === 'Vendu payé') {
+    /* choisi à la main = l'argent est sur ton compte : payé aujourd'hui (remplace une date de virement prévue) */
     sh.getRange(r, c + 1).setValue('Reçu');
-    if (!sh.getRange(r, c + 2).getValue()) sh.getRange(r, c + 2).setValue(cell_('paidDate', d.paidDate || todayYmd_())).setNumberFormat('dd/mm/yyyy');
+    sh.getRange(r, c + 2).setValue(cell_('paidDate', d.paidDate || todayYmd_())).setNumberFormat('dd/mm/yyyy');
   } else if (d.step === 'Vendu') {
     if (sh.getRange(r, c + 1).getValue() === 'Reçu' || sh.getRange(r, c + 1).getValue() === '') { sh.getRange(r, c + 1).setValue('Attente acheteur'); sh.getRange(r, c + 2).setValue(''); }
   } else { sh.getRange(r, c + 1, 1, 2).setValues([['', '']]); }
@@ -881,13 +887,14 @@ function refreshSteps_() {
       const sold = o.sellPrice !== '' && o.sellPrice !== null && o.sellPrice !== undefined;
       let step = o.step, pay = o.pay;
       if (sold) {
-        if (o.paidDate && o.paidDate <= today) { step = 'Vendu payé'; pay = 'Reçu'; }
+        if (o.pay === 'Reçu') { step = 'Vendu payé'; }
+        else if (o.paidDate && o.paidDate <= today) { step = 'Vendu payé'; pay = 'Reçu'; }
         else if (o.step === 'Vendu payé' && !o.paidDate) { step = 'Vendu payé'; pay = 'Reçu'; }
         else if (!pay && o.sellDate && (new Date(today) - new Date(o.sellDate)) > 30 * 864e5) { step = 'Vendu payé'; pay = 'Reçu'; }
         else { step = 'Vendu'; if (!pay || pay === 'Reçu') pay = 'Attente acheteur'; }
       } else {
         const cs = (byItem[o.id] || []).filter(c => c.status !== 'Annulée');
-        if (cs.length) step = cs.map(c => CMD2STEP[c.status] || 'Achat').sort((a, b) => rank[a] - rank[b])[0];
+        if (cs.length) { const fromCmd = cs.map(c => CMD2STEP[c.status] || 'Achat').sort((a, b) => rank[a] - rank[b])[0]; step = rank[o.step] > rank[fromCmd] ? o.step : fromCmd; }
         else if (!step || step === 'Vendu' || step === 'Vendu payé') step = 'Livré';
         pay = '';
       }
