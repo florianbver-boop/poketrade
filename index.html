@@ -120,7 +120,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='4.5';
+const APP_VERSION='5.0';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -164,7 +164,7 @@ try{const c=JSON.parse(LS.get('cache','null'));if(c)data={...data,...c,items:c.i
 const PENDING=()=>{try{return JSON.parse(LS.get('pending_items','[]'))}catch(e){return[]}};
 const setPending=a=>LS.set('pending_items',JSON.stringify(a));
 const scriptOld=()=>getSheet()&&data.v===undefined;
-function setData(j){data={cmds:j.cmds||[],treso:j.treso||[],v:j.v,auto:!!j.auto,cartes:j.cartes||[],items:[...(j.items||[]),...(j.v?[]:PENDING())],frais:j.frais||[],annonces:j.annonces||[],url:j.url||data.url};LS.set('cache',JSON.stringify(data));LS.set('synced',new Date().toISOString());syncInfo()}
+function setData(j){data={cmds:j.cmds||[],treso:j.treso||[],v:j.v,lastSync:j.lastSync||"",auto:!!j.auto,cartes:j.cartes||[],items:[...(j.items||[]),...(j.v?[]:PENDING())],frais:j.frais||[],annonces:j.annonces||[],url:j.url||data.url};LS.set('cache',JSON.stringify(data));LS.set('synced',new Date().toISOString());syncInfo()}
 function syncInfo(s){$('#sync').textContent=s||(getSheet()?'✓ Google Sheet':'⚠ Sheet non connecté')}
 const SHEET_HTML_ERR='Le script Google a répondu par une page web au lieu des données. Dans Apps Script : Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version, Accès : « Tout le monde » → Déployer.';
 async function readSheet(r){const t=await r.text();try{return JSON.parse(t)}catch(e){throw new Error(SHEET_HTML_ERR)}}
@@ -182,7 +182,7 @@ async function sheetPost(action,payload){
   try{const r=await fetch(u,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,...payload})}).catch(()=>{throw new Error('Impossible de joindre le Google Sheet (réseau).')});
     const j=await readSheet(r);if(!j.ok)throw new Error(j.error||'Erreur Sheet');
     if(!j.v&&/Item/.test(action)){setData(j);const e=new Error('OLD_SCRIPT');e.old=true;throw e}
-    setData(j);}
+    setData(j);return j;}
   catch(e){syncInfo();throw e}
 }
 
@@ -362,9 +362,13 @@ function renderHome(){
 /* Infos manquantes (en rouge) et statut de livraison des achats du bot */
 function missing(o){const m=[];if(has(o.sellPrice)&&!has(o.buyPrice))m.push('Prix d’achat à saisir');if(o.sellDate&&!has(o.sellPrice))m.push('Prix de vente à saisir');return m}
 const missTags=o=>missing(o).map(t=>`<span class="tag red">⚠ ${t}</span>`).join('');
-function shipState(o){const l=(data.cmds||[]).filter(c=>c.itemId&&String(c.itemId)===String(o.id)&&c.status!=='Annulée');if(!l.length)return'';
-  if(l.some(c=>c.status==='Confirmée'))return'Commandé';if(l.some(c=>c.status==='Expédiée'))return'En livraison';return''}
-const stockTag=(o,sold)=>{if(sold)return'';const s=shipState(o);return s?`<span class="tag ship">🚚 ${s}</span>`:'<span class="tag">En stock</span>'};
+/* Cycle de vie d'un article : Acheté → Expédié → Livré (en stock) → Vendu, d'après l'onglet « Commandes bot » */
+const cmdsOf=o=>(data.cmds||[]).filter(c=>c.itemId&&String(c.itemId).split(/\s*,\s*/).indexOf(String(o.id))>=0);
+function shipState(o){const l=cmdsOf(o).filter(c=>c.status!=='Annulée');if(!l.length)return'';
+  if(l.some(c=>c.status==='Confirmée'))return'Acheté';if(l.some(c=>c.status==='Expédiée'))return'Expédié';return''}
+const stockTag=(o,sold)=>{if(sold)return'';const s=shipState(o);const c=cmdsOf(o)[0];const warn=c&&/récupérer/i.test(c.notes||'');
+  return s?`<span class="tag ship">${s==='Acheté'?'🛒':'🚚'} ${s}${warn?' · ⚠ à récupérer':''}</span>`:`<span class="tag">${c?'📦 Livré · ':''}En stock</span>`};
+const infoLine=o=>o.info?`<small class="mut">${esc(o.info)}</small>`:'';
 function row(c){
   const k=calc(c);
   const right=k.sold?`<b class="${sgn(k.profit)}">${k.profit>=0?'+':''}${eur(k.profit)}</b><span class="mut">vendue ${eur(num(c.sellPrice))}</span>`:`<b>${eur(k.cost)}</b><span class="mut">coût</span>`;
@@ -396,7 +400,7 @@ function itemRow(i){
   const k=calcI(i);const q=num(i.qty)||1;
   const right=k.sold?`<b class="${sgn(k.profit)}">${k.profit>=0?'+':''}${eur(k.profit)}</b><span class="mut">vendu ${eur(num(i.sellPrice))}</span>`:`<b>${eur(k.cost)}</b><span class="mut">coût</span>`;
   return`<div class="item${missing(i).length?' red':''}" data-act="editItem" data-id="${esc(i.id)}">${thumbHtml(i.id,'📦',i.photo)}
-    <div class="meta"><b>${esc(i.name||'Sans nom')}${q>1?` <span class="mut">×${q}</span>`:''}</b><small>${esc([i.set,i.lang].filter(Boolean).join(' · '))}</small><span class="gr raw">${esc(i.cat||'Item')}</span>${k.sold?'<span class="tag sold">Vendu</span>':stockTag(i,false)}${missTags(i)}</div>
+    <div class="meta"><b>${esc(i.name||'Sans nom')}${q>1?` <span class="mut">×${q}</span>`:''}</b><small>${esc([i.set,i.lang].filter(Boolean).join(' · '))}</small><span class="gr raw">${esc(i.cat||'Item')}</span>${k.sold?'<span class="tag sold">✅ Vendu</span>':stockTag(i,false)}${missTags(i)}${infoLine(i)}</div>
     <div class="nums">${right}</div></div>`;
 }
 
@@ -453,9 +457,12 @@ async function saveAny(kind){
   if(kind==='card')o.type='Carte';
   o.id=editId||uid();
   const b=$('#saveBtn');busy=true;b.disabled=true;b.textContent='Enregistrement…';
-  try{await sheetPost(kind==='item'?'saveItem':'saveCard',{data:o});
-    if(draft.thumb){thumbs[o.id]=draft.thumb;saveThumbs()}
-    toast(kind==='item'?'✓ Item enregistré dans le Google Sheet':'✓ Carte enregistrée dans le Google Sheet');
+  const n=kind==='item'&&!editId?Math.min(50,num(o.qty)||1):1;
+  try{if(n>1){const list=[];for(let i=0;i<n;i++){const x={...o,qty:1,id:i?uid()+i:o.id};list.push(x)}
+      await sheetPost('saveItems',{data:list});if(draft.thumb){list.forEach(x=>thumbs[x.id]=draft.thumb);saveThumbs()}}
+    else{if(kind==='item')o.qty=1;await sheetPost(kind==='item'?'saveItem':'saveCard',{data:o});}
+    if(draft.thumb&&n===1){thumbs[o.id]=draft.thumb;saveThumbs()}
+    toast(kind==='item'?(n>1?`✓ ${n} exemplaires enregistrés (une ligne chacun)`:'✓ Item enregistré dans le Google Sheet'):'✓ Carte enregistrée dans le Google Sheet');
     if(!editId&&draft.results.length>1&&draft.picked<draft.results.length-1){const nx=draft.picked+1;const keepT=draft.thumb,keepB=draft.big,res=draft.results;
       draft={thumb:keepT,big:keepB,results:res,picked:-1};editId=null;rerender();pick(nx);}
     else go(kind==='item'?'items':'home');}
@@ -517,24 +524,24 @@ function renderItemForm(){
   <form id="f" autocomplete="off">
     <div class="card">
       <label>Nom du produit<input name="name" value="${esc(v.name)}" placeholder="ex. ETB Évolutions Prismatiques" required></label>
-      <div class="row"><label>Type<select name="cat">${opts(ITEM_CATS,v.cat)}</select></label><label>Quantité<input name="qty" inputmode="numeric" value="${esc(v.qty??1)}"></label></div>
+      <div class="row"><label>Type<select name="cat">${opts(ITEM_CATS,v.cat)}</select></label>${it?'<input type="hidden" name="qty" value="1">':`<label>Nombre d’exemplaires<input name="qty" inputmode="numeric" value="1"></label>`}</div>
       <div class="row"><label>Série<input name="set" value="${esc(v.set)}"></label><label>Langue<input name="lang" value="${esc(v.lang)}"></label></div>
     </div>
     <div class="card">
-      <label>Prix d'achat total (€) <span class="mut">— pour toute la quantité</span><input name="buyPrice" inputmode="decimal" value="${esc(v.buyPrice)}" placeholder="0"></label>
-      <label>Prix de vente total (€) <span class="mut">— vide si pas encore vendu</span><input name="sellPrice" inputmode="decimal" value="${esc(v.sellPrice)}"></label>
+      <label>Prix d'achat (€) <span class="mut">— pour UN exemplaire</span><input name="buyPrice" inputmode="decimal" value="${esc(v.buyPrice)}" placeholder="0"></label>
+      <label>Prix de vente (€) <span class="mut">— vide si pas encore vendu</span><input name="sellPrice" inputmode="decimal" value="${esc(v.sellPrice)}"></label>
       <div class="calc" id="live"></div>
       <details style="margin-top:10px"><summary>Dates</summary>
         <div class="row"><label>Acheté le<input type="date" name="buyDate" value="${esc(v.buyDate)}"></label><label>Vendu le<input type="date" name="sellDate" value="${esc(v.sellDate)}"></label></div>
       </details>
-      <p class="hint">Tu as acheté 3 ETB et tu n'en vends qu'un ? Enregistre-les sur des lignes séparées.</p>
+      <p class="hint">${it?(it.info?esc(it.info):'Une ligne = un exemplaire.'):'Chaque exemplaire est enregistré sur sa propre ligne (3 ETB = 3 lignes), pour suivre chaque vente séparément.'}</p>
     </div>
     <button class="btn pri big" type="submit" id="saveBtn">Enregistrer dans le Sheet</button>
     <div class="bar" style="margin-top:10px"><button class="btn" type="button" data-act="cancelItem">Annuler</button>${it&&!has(it.sellPrice)?`<button class="btn" type="button" data-act="toVinted" data-id="${esc(it.id)}">🏷️ Annonce Vinted</button>`:''}${it?'<button class="btn dng" type="button" data-act="delItem">Supprimer</button>':''}</div>
   </form>${it?`<div style="margin-top:16px">${annonceSection(it.id)}</div>`:''}`;
   const f=$('#f');
   const upd=()=>{const o=readI();const k=calcI(o);const q=num(o.qty)||1;
-    let h=`<span>Coût total</span><b>${eur(k.cost)}</b>`;if(q>1)h+=`<span class="mut">soit par unité</span><span class="mut">${eur(k.cost/q)}</span>`;
+    let h=`<span>Coût d’un exemplaire</span><b>${eur(k.cost)}</b>`;if(q>1)h+=`<span class="mut">${q} exemplaires, total</span><span class="mut">${eur(k.cost*q)}</span>`;
     h+=k.sold?`<span class="t">Bénéfice</span><b class="t ${sgn(k.profit)}">${k.profit>=0?'+':''}${eur(k.profit)} · ${pct(k.roi)}</b>`:`<span class="mut">Statut</span><span class="mut">En stock</span>`;
     $('#live').innerHTML=h};
   f.oninput=upd;f.onchange=upd;upd();
@@ -569,6 +576,46 @@ function renderCosts(){
 /* ---------- Bilan ---------- */
 function range(){const n=new Date(),y=n.getFullYear(),m=n.getMonth();
   return{all:[null,null],month:[new Date(y,m,1),new Date(y,m+1,0,23,59,59)],lastmonth:[new Date(y,m-1,1),new Date(y,m,0,23,59,59)],year:[new Date(y,0,1),new Date(y,11,31,23,59,59)],lastyear:[new Date(y-1,0,1),new Date(y-1,11,31,23,59,59)]}[period]}
+/* ---------- Actualiser les mails (script Google : lecture de Gmail) ---------- */
+let syncing=false;
+function syncCard(){
+  const ls=data.lastSync?new Date(data.lastSync):null;
+  return`<div class="card" style="display:flex;align-items:center;gap:10px;padding:12px 14px">
+    <div style="flex:1"><b>📩 Mails</b><br><small class="mut">${ls?'Dernière lecture : '+ls.toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'Pas encore lus'}${(data.v||0)>=8?' · automatique toutes les heures':''}</small></div>
+    <button class="btn pri" data-act="syncMails" ${syncing?'disabled':''}>${syncing?'Lecture…':'Actualiser les mails'}</button></div>`;
+}
+async function syncMails(){
+  if(syncing)return;if(!getSheet()){toast('Connecte d’abord ton Google Sheet dans Réglages');return}
+  if((data.v||0)<8){syncHelp('Ton script Google ne connaît pas encore la lecture des mails.');return}
+  syncing=true;render();
+  try{const j=await sheetPost('syncMails',{data:{days:21}});syncing=false;render();showSyncResult(j.syncResult||{})}
+  catch(e){syncing=false;render();if(/gmail|permission|autoris|authoriz/i.test(e.message))syncHelp('Google doit d’abord t’autoriser à lire Gmail.');else toast('Erreur : '+e.message)}
+}
+function showSyncResult(r){
+  closeDetail();const m=document.createElement('div');m.className='modal';m.id='modal';
+  const L=r.lignes||[];
+  m.innerHTML=`<div class="sheet"><h2><span>📩 Mails lus</span><button class="btn" data-act="closeDetail">✕</button></h2>
+    <div class="kpis" style="margin-bottom:10px">
+      <div class="kpi"><small>Nouvelles commandes</small><b>${r.commandes||0}</b></div><div class="kpi"><small>Suivis mis à jour</small><b>${r.maj||0}</b></div>
+      <div class="kpi"><small>Ventes Vinted</small><b>${r.ventes||0}</b></div><div class="kpi"><small>À vérifier</small><b class="${r.aVerifier?'neg':''}">${r.aVerifier||0}</b></div></div>
+    ${L.length?L.map(l=>`<div class="drow"><div class="l"><small class="mut">${esc(l.date)}</small> <span class="${l.flag?'neg':''}">${esc(l.action)}</span></div></div>`).join(''):`<p class="mut">Rien de nouveau dans tes mails (${r.mails||0} lu${(r.mails||0)>1?'s':''}).</p>`}
+    ${r.restants?`<p class="hint">Encore ${r.restants} mails à lire : appuie à nouveau sur « Actualiser ».</p>`:''}
+    <p class="hint">Le détail de chaque mail traité est dans l’onglet « Journal mails » du Google Sheet.</p></div>`;
+  m.addEventListener('click',e=>{if(e.target===m)closeDetail()});document.body.appendChild(m);
+}
+function syncHelp(why){
+  closeDetail();const m=document.createElement('div');m.className='modal';m.id='modal';
+  m.innerHTML=`<div class="sheet"><h2><span>Activer la lecture des mails</span><button class="btn" data-act="closeDetail">✕</button></h2>
+    <p>${esc(why)} À faire une seule fois, sur ordinateur :</p>
+    <ol style="padding-left:18px;line-height:1.6">
+      <li>Ouvre ton Google Sheet, puis <b>Extensions → Apps Script</b>.</li>
+      <li>Remplace tout le code par le nouveau chargeur : <a href="https://github.com/florianbver-boop/poketrade/blob/main/apps-script-loader.gs" target="_blank" rel="noopener">apps-script-loader.gs</a> (bouton « Copy raw file »), puis 💾 Enregistrer.</li>
+      <li>En haut, choisis la fonction <b>autoriser</b> → <b>Exécuter</b> → accepte les autorisations (Sheet + Gmail).</li>
+      <li><b>Déployer → Gérer les déploiements</b> → ✏️ → Version : <b>Nouvelle version</b> → Déployer. L’adresse de l’app ne change pas.</li>
+    </ol>
+    <p class="hint">Ensuite, le bouton « Actualiser les mails » marche, et tes mails sont aussi lus automatiquement toutes les heures.</p></div>`;
+  m.addEventListener('click',e=>{if(e.target===m)closeDetail()});document.body.appendChild(m);
+}
 function todoCard(){
   const l=allObjects().filter(x=>missing(x.o).length);if(!l.length)return'';
   return`<div class="card" style="border-color:var(--neg);background:rgba(255,107,107,.08)"><h3 style="margin-top:0;color:var(--neg)">⚠ À compléter (${l.length})</h3>
@@ -596,6 +643,7 @@ function renderStats(){
   const st={c:t.stockL.filter(x=>x.kind==='card'),i:t.stockL.filter(x=>x.kind==='item')};
   const K=(key,label,val,cls='')=>`<div class="kpi" data-act="detail" data-k="${key}"><small>${label}</small><b class="${cls}">${val}</b></div>`;
   app.innerHTML=`<h2>Dashboard</h2>
+  ${syncCard()}
   ${todoCard()}
   ${tresoCard()}
   ${recentBuys()}
@@ -1085,6 +1133,7 @@ function renderCmds(){
   const alerts=all.filter(c=>/⚠|échec|retard/i.test(c.notes||''));
   const old=getSheet()&&(data.v||0)<7;
   app.innerHTML=`${noSheet()}
+  ${syncCard()}
   ${old?`<div class="warn"><b>Script Google en cours de mise à jour</b><br><span style="font-size:13px">Les commandes s'affichent dès que ton script a récupéré la nouvelle version (jusqu'à 5 min). Appuie sur ⟳ un peu plus tard.</span></div>`:''}
   <div class="kpis" style="margin-bottom:12px">
     <div class="kpi hero"><small>En cours (confirmées + expédiées)</small><b>${eur(sum(open))}</b><small>${open.length} commande(s)</small></div>
@@ -1125,6 +1174,7 @@ document.addEventListener('click',async e=>{
   if(a==='detail'){closeDetail();detailKey=el.dataset.k;if(view==='stats')renderStats();else if(view==='treso'){const k=detailKey;showDetail(k,totals());}return}
   if(a==='closeDetail'){closeDetail();return}
   if(a==='recentAll'){recentAll=!recentAll;renderStats();return}
+  if(a==='syncMails'){syncMails();return}
   if(a==='cmd'){showCmd(el.dataset.k);return}
   if(a==='cmdSt'){setCmdStatus(el.dataset.s);return}
   if(a==='cfilter'){cfilter=el.dataset.k;renderCmds();return}

@@ -29,7 +29,7 @@ function chargerPokeTrade_() {
     throw new Error('Code PokeTrade introuvable. Raison : ' + (raison || 'inconnue') +
       (perm ? ' → Dans Apps Script, choisis la fonction « autoriser » en haut, clique sur Exécuter et accepte les autorisations.' : ''));
   }
-  return new Function('__POKETRADE_AUTO', code + '\nreturn { doGet: doGet, doPost: doPost };')(true);
+  return new Function('__POKETRADE_AUTO', code + '\nreturn { doGet: doGet, doPost: doPost, syncAuto: typeof syncAuto_ === "function" ? syncAuto_ : null };')(true);
 }
 
 function sauverSecours_(code) {
@@ -60,16 +60,29 @@ function doPost(e) {
   try { return chargerPokeTrade_().doPost(e); } catch (err) { return erreur_(err); }
 }
 
-/* À exécuter une fois depuis l'éditeur (menu en haut → « autoriser » → Exécuter) si l'app affiche une erreur d'autorisation. */
+/* Lecture des mails toutes les heures (déclencheur installé par « autoriser »). */
+function syncAuto() {
+  const p = chargerPokeTrade_();
+  if (p.syncAuto) p.syncAuto();
+}
+
+/* À exécuter une fois depuis l'éditeur (menu en haut → « autoriser » → Exécuter) :
+   donne l'accès au Sheet et à Gmail, et installe la lecture automatique des mails toutes les heures. */
 function autoriser() {
   const r = UrlFetchApp.fetch(POKETRADE_SRC, { muteHttpExceptions: true });
   SpreadsheetApp.getActiveSpreadsheet();
+  GmailApp.getUserLabels();
   CacheService.getScriptCache().remove('poketrade_code');
-  Logger.log('OK : GitHub répond ' + r.getResponseCode() + ', ' + r.getContentText().length + ' caractères. Tu peux retourner dans l’app.');
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'syncAuto'))
+    ScriptApp.newTrigger('syncAuto').timeBased().everyHours(1).create();
+  Logger.log('OK : GitHub répond ' + r.getResponseCode() + '. Accès Gmail accordé, lecture des mails toutes les heures activée. Pense à publier une nouvelle version (Déployer > Gérer les déploiements). Tu peux retourner dans l’app.');
 }
 
-/* Ne pas supprimer : sert à ce que Google demande les bonnes autorisations (Sheet, verrou). */
+/* Ne pas supprimer : sert à ce que Google demande les bonnes autorisations (Sheet, Gmail, verrou, déclencheur). */
 function autorisations_() {
   SpreadsheetApp.getActiveSpreadsheet();
   LockService.getScriptLock();
+  GmailApp.search('in:inbox', 0, 1);
+  GmailApp.createLabel('Bot');
+  ScriptApp.getProjectTriggers();
 }
