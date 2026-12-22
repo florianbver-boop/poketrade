@@ -8,7 +8,8 @@ const CK = ['id', 'buyDate', 'type', 'name', 'number', 'set', 'lang', 'gradeComp
 const ITEMS = ['ID', 'Acheté le', 'Catégorie', 'Nom', 'Série', 'Langue', 'Quantité', 'Prix achat', 'Prix vente', 'Vendu le', 'Bénéfice', 'Statut', 'Photo'];
 /* 'photo' (colonne M) = URL d'une image produit, remplie par Claude depuis les mails du bot. */
 const IK = ['id', 'buyDate', 'cat', 'name', 'set', 'lang', 'qty', 'buyPrice', 'sellPrice', 'sellDate'];
-const IK_READ = IK.concat(['bk', 'status', 'photo', 'info']);
+const IK_READ = IK.concat(['bk', 'status', 'photo', 'info', 'step', 'pay', 'paidDate']);
+const CK_READ = CK.concat(['bk', 'st', 'step', 'pay', 'paidDate']);
 const BILAN_V = '3';
 const ANNONCES = ['ID', 'ID objet', 'Créée le', 'Objet', 'Demande', 'Réponse'];
 const AK = ['id', 'objId', 'date', 'objName', 'prompt', 'text'];
@@ -167,7 +168,7 @@ function read_() {
       return o;
     });
   };
-  return { ok: true, v: 8, sync: SYNC_V, lastSync: PropertiesService.getScriptProperties().getProperty('LAST_SYNC') || '', cmds: readCmds_(tz), auto: typeof __POKETRADE_AUTO !== 'undefined' && __POKETRADE_AUTO === true, url: ss.getUrl(), cartes: rd('Cartes', CK), items: rd('Items', IK_READ).map(o => { delete o.bk; delete o.status; return o; }), frais: rd('Frais', FK), annonces: rd('Annonces', AK), treso: rd('Trésorerie', TK) };
+  return { ok: true, v: 9, sync: SYNC_V, lastSync: PropertiesService.getScriptProperties().getProperty('LAST_SYNC') || '', cmds: readCmds_(tz), auto: typeof __POKETRADE_AUTO !== 'undefined' && __POKETRADE_AUTO === true, url: ss.getUrl(), cartes: rd('Cartes', CK_READ).map(o => { delete o.bk; delete o.st; return o; }), items: rd('Items', IK_READ).map(o => { delete o.bk; delete o.status; return o; }), frais: rd('Frais', FK), annonces: rd('Annonces', AK), treso: rd('Trésorerie', TK) };
 }
 
 /* Onglet « Commandes bot » (rempli par Claude depuis les mails du bot) : lu tel quel, l'ID = numéro de ligne. */
@@ -258,10 +259,11 @@ function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents);
     setup();
-    if (req.action === 'saveCard') upsert_('Cartes', CK, req.data);
+    if (req.action === 'saveCard') { upsert_('Cartes', CK, req.data); stepWrite_('card', req.data); }
     else if (req.action === 'deleteCard') del_('Cartes', req.id);
-    else if (req.action === 'saveItem') upsert_('Items', IK, req.data);
-    else if (req.action === 'saveItems') (req.data || []).forEach(d => upsert_('Items', IK, d));
+    else if (req.action === 'saveItem') { upsert_('Items', IK, req.data); stepWrite_('item', req.data); }
+    else if (req.action === 'saveItems') (req.data || []).forEach(d => { upsert_('Items', IK, d); stepWrite_('item', d); });
+    else if (req.action === 'setStep') stepWrite_(req.data.kind, req.data);
     else if (req.action === 'deleteItem') del_('Items', req.id);
     else if (req.action === 'saveTreso') upsert_('Trésorerie', TK, req.data);
     else if (req.action === 'deleteTreso') del_('Trésorerie', req.id);
@@ -461,6 +463,7 @@ function syncSheets_() {
   if (it.getMaxColumns() < 14) it.insertColumnsAfter(it.getMaxColumns(), 14 - it.getMaxColumns());
   if (it.getRange(1, 13).getValue() !== 'Photo') it.getRange(1, 13).setValue('Photo');
   if (it.getRange(1, 14).getValue() !== 'Infos') it.getRange(1, 14, 1, 1).setValues([['Infos']]).setFontWeight('bold').setBackground('#1a1d24').setFontColor('#ffcb05');
+  stepCols_();
   const c = ss.getSheetByName(CMD_SHEET);
   if (!c) {
     const s = ss.insertSheet(CMD_SHEET);
@@ -478,8 +481,8 @@ function loadAll_() {
   const ss = ss_(), tz = ss.getSpreadsheetTimeZone();
   const rows = (name, n) => { const sh = ss.getSheetByName(name); const k = sh.getLastRow() - 1; return k < 1 ? [] : sh.getRange(2, 1, k, Math.min(n, sh.getMaxColumns())).getValues(); };
   const d = v => v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v || '');
-  const items = rows('Items', 14).filter(r => r[0] !== '').map(r => ({ id: String(r[0]), buyDate: d(r[1]), cat: String(r[2]), name: String(r[3]), set: String(r[4]), buyPrice: r[7], sellPrice: r[8], sellDate: d(r[9]), photo: String(r[12] || ''), info: String(r[13] || '') }));
-  const cards = rows('Cartes', 15).filter(r => r[0] !== '').map(r => ({ id: String(r[0]), buyDate: d(r[1]), name: String(r[3]), number: String(r[4]), set: String(r[5]), buyPrice: r[9], sellPrice: r[11], sellDate: d(r[12]) }));
+  const items = rows('Items', 17).filter(r => r[0] !== '').map(r => ({ id: String(r[0]), buyDate: d(r[1]), cat: String(r[2]), name: String(r[3]), set: String(r[4]), buyPrice: r[7], sellPrice: r[8], sellDate: d(r[9]), photo: String(r[12] || ''), info: String(r[13] || ''), step: String(r[14] || ''), pay: String(r[15] || ''), paidDate: d(r[16]) }));
+  const cards = rows('Cartes', 18).filter(r => r[0] !== '').map(r => ({ id: String(r[0]), buyDate: d(r[1]), name: String(r[3]), number: String(r[4]), set: String(r[5]), buyPrice: r[9], sellPrice: r[11], sellDate: d(r[12]), step: String(r[15] || ''), pay: String(r[16] || ''), paidDate: d(r[17]) }));
   const cmds = rows(CMD_SHEET, 13).filter(r => r[1] !== '' || r[2] !== '').map(r => ({ date: String(r[0]), site: String(r[1]), order: String(r[2]), product: String(r[3]), amount: r[5], status: String(r[6]), carrier: String(r[7]), tracking: String(r[8]).replace(/\s/g, '').toUpperCase(), notes: String(r[11]), itemId: String(r[12]) }));
   return { items: items, cards: cards, cmds: cmds };
 }
@@ -563,10 +566,11 @@ function syncMails_(opts) {
   const q = 'after:' + Utilities.formatDate(since, tz, 'yyyy/MM/dd') + ' -in:sent -in:chats -category:promotions -category:social ' +
     '(from:' + BOT_ADDR + ' OR from:icloud.com OR "Hide My Email" OR from:vinted.fr OR colissimo OR laposte OR chronopost OR dpd OR ups OR dhl OR "mondial relay" OR "colis privé" OR gls OR commande OR order OR facture OR expédié OR expédiée OR livré OR livrée)';
   const threads = GmailApp.search(q, 0, 150);
-  const msgs = [];
-  threads.forEach(th => th.getMessages().forEach(m => { if (!seenSet[m.getId()] && m.getDate() >= since) msgs.push({ m: m, th: th }); }));
+  const msgs = [], took = {};
+  threads.forEach(th => th.getMessages().forEach(m => { if (!seenSet[m.getId()] && m.getDate() >= since) { msgs.push({ m: m, th: th }); took[m.getId()] = 1; } }));
+
   msgs.sort((a, b) => a.m.getDate() - b.m.getDate());
-  const todo = msgs.slice(0, 120);
+  const todo = msgs.slice(0, 200);
   const db = loadAll_();
   const res = { mails: todo.length, restants: Math.max(0, msgs.length - todo.length), commandes: 0, maj: 0, ventes: 0, achats: 0, aVerifier: 0, lignes: [] };
   const jrows = [], seenNew = [];
@@ -599,6 +603,7 @@ function syncMails_(opts) {
             .concat(s.lot ? [] : db.cards.filter(c => c.sellPrice === '' || c.sellPrice === null).map(o => ({ o: o, kind: 'card' })));
           const hit = bestMatch_(s.title, pool);
           if (hit && setSold_(hit.kind, hit.o.id, s.price, mDate, info)) {
+            payWrite_(hit.kind, hit.o.id, { pay: 'Attente acheteur' }); hit.o.pay = 'Attente acheteur';
             hit.o.sellPrice = s.price; hit.o.sellDate = mDate; if (hit.kind === 'item') hit.o.info = (hit.o.info ? hit.o.info + ' · ' : '') + info;
             res.ventes++; log(x, '✅ Vendu : ' + hit.o.name + (hit.o.number ? ' ' + hit.o.number : '') + ' → ' + s.price + ' € (' + s.buyer + ')');
           } else {
@@ -630,6 +635,37 @@ function syncMails_(opts) {
           }
           const c = { date: ymd, site: 'Vinted', order: p.tr, product: p.title, amount: p.paid, status: 'Confirmée', link: link, notes: 'Vendeur : ' + p.seller, itemId: itemId };
           cmdAppend_(c); db.cmds.push(c); res.commandes++;
+          return;
+        }
+        const recent = (Date.now() - x.m.getDate().getTime()) < 10 * 864e5;
+        /* Les paiements Vinted reçus jusqu'au 22/12/2026 ont été reportés à la main dans le Sheet (colonnes Paiement / Payé le) */
+        if (mDate < PAY_START && /transaction est finalis|transfert bancaire|probl[èe]me avec la commande/i.test(subj)) { log(x, 'Paiement Vinted déjà reporté dans le Sheet'); return; }
+        const litige = subj.match(/probl[èe]me avec la commande «\s*(.+?)\s*»/i);
+        if (litige) {
+          const pool = soldPool_(db).filter(z => z.o.pay !== 'Reçu');
+          const hit = bestMatch_(litige[1], pool, true);
+          if (hit) { payWrite_(hit.kind, hit.o.id, { pay: 'Litige' }); hit.o.pay = 'Litige'; log(x, '⚠ ' + hit.o.name + ' : l’acheteur a signalé un problème — paiement bloqué jusqu’à résolution', true); }
+          else log(x, '⚠ Problème signalé par un acheteur sur « ' + litige[1] + ' »', true);
+          return;
+        }
+        if (/transaction est finalis/i.test(subj)) {
+          const f = parseVintedFinal_(body);
+          if (!f) { log(x, 'Transaction finalisée illisible : à vérifier', true); return; }
+          const pool = soldPool_(db).filter(z => ['Porte-monnaie Vinted', 'Virement en cours', 'Reçu'].indexOf(z.o.pay) < 0);
+          const hit = /^Lot \d+ articles?$/i.test(f.title) ? pool.find(z => norm_(z.o.name).indexOf(norm_(f.title)) === 0) : bestMatch_(f.title, pool, true);
+          if (!hit) { log(x, 'Vente finalisée « ' + f.title + ' » : pas d’article vendu en attente de paiement correspondant', recent); return; }
+          payWrite_(hit.kind, hit.o.id, { pay: 'Porte-monnaie Vinted' }); hit.o.pay = 'Porte-monnaie Vinted'; hit.o.finalDate = mDate;
+          log(x, '💰 ' + hit.o.name + ' : argent arrivé sur ton porte-monnaie Vinted (' + eurTxt_(hit.o.sellPrice) + ')');
+          return;
+        }
+        if (/transfert bancaire/i.test(subj)) {
+          const t = parseVintedTransfer_(body);
+          if (!t) { log(x, 'Virement Vinted illisible : à vérifier', true); return; }
+          const wallet = soldPool_(db).filter(z => z.o.pay === 'Porte-monnaie Vinted').sort((a, b) => String(a.o.finalDate || a.o.sellDate).localeCompare(String(b.o.finalDate || b.o.sellDate)));
+          const pick = subsetSum_(wallet, t.amount);
+          if (!pick) { log(x, '⚠ Virement Vinted de ' + eurTxt_(t.amount) + ' vers ta banque (arrivée ' + frDate_(t.arrival) + ') : je ne retrouve pas quelles ventes il paie — passe-les en « Vendu payé » à la main', recent); return; }
+          pick.forEach(z => { payWrite_(z.kind, z.o.id, { pay: 'Virement en cours', paidDate: t.arrival }); z.o.pay = 'Virement en cours'; z.o.paidDate = t.arrival; });
+          log(x, '🏦 Virement Vinted de ' + eurTxt_(t.amount) + ' vers ta banque (arrivée prévue le ' + frDate_(t.arrival) + ') : ' + pick.map(z => z.o.name).join(', '));
           return;
         }
         const up = subj.match(/Commande mise à jour pour (.+)$/i);
@@ -733,6 +769,7 @@ function syncMails_(opts) {
   const allSeen = seenNew.concat(jrows.map(r => [r[2]]));
   if (allSeen.length) sh.seen.getRange(sh.seen.getLastRow() + 1, 1, allSeen.length, 1).setValues(allSeen);
   if (sh.seen.getLastRow() > 6000) sh.seen.deleteRows(1, sh.seen.getLastRow() - 5000);
+  refreshSteps_();
   props.setProperty('LAST_SYNC', new Date().toISOString());
   return res;
 }
@@ -742,4 +779,123 @@ function syncAuto_() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return;
   try { setup(); syncMails_({}); } finally { lock.releaseLock(); }
+}
+
+/* =====================================================================
+ * ÉTAPES DE CHAQUE ARTICLE : Achat → Confirmé → Expédié → Livré → Vendu → Vendu payé
+ * Items : O Étape | P Paiement | Q Payé le      Cartes : P Étape | Q Paiement | R Payé le
+ * Paiement d'une vente Vinted : Attente acheteur → Porte-monnaie Vinted (transaction finalisée)
+ *   → Virement en cours (transfert bancaire, avec date d'arrivée) → Reçu (date passée = argent sur ton compte).
+ * ===================================================================== */
+const PAY_START = '2026-12-22';
+const STEPS = ['Achat', 'Confirmé', 'Expédié', 'Livré', 'Vendu', 'Vendu payé'];
+const CMD2STEP = { 'Confirmée': 'Confirmé', 'Expédiée': 'Expédié', 'Livrée': 'Livré' };
+const STEP_COL = { item: 15, card: 16 };
+function stepCols_() {
+  const ss = ss_();
+  [['Items', 15], ['Cartes', 16]].forEach(([n, c]) => {
+    const sh = ss.getSheetByName(n); if (!sh) return;
+    if (sh.getMaxColumns() < c + 2) sh.insertColumnsAfter(sh.getMaxColumns(), c + 2 - sh.getMaxColumns());
+    if (sh.getRange(1, c).getValue() !== 'Étape') {
+      sh.getRange(1, c, 1, 3).setValues([['Étape', 'Paiement', 'Payé le']]).setFontWeight('bold').setBackground('#1a1d24').setFontColor('#ffcb05');
+      sh.getRange(2, c + 2, Math.max(1, sh.getMaxRows() - 1), 1).setNumberFormat('dd/mm/yyyy');
+      try {
+        const rule = SpreadsheetApp.newDataValidation().requireValueInList(STEPS, true).setAllowInvalid(true).build();
+        sh.getRange(2, c, Math.max(1, sh.getMaxRows() - 1), 1).setDataValidation(rule);
+      } catch (e) { }
+    }
+  });
+}
+function eurTxt_(v) { const n = Number(v); return isNaN(n) ? '?' : n.toFixed(2).replace('.', ',') + ' €'; }
+function todayYmd_() { return Utilities.formatDate(new Date(), ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd'); }
+function parseVintedFinal_(text) {
+  const t = plain_(text).replace(/\s+/g, ' ');
+  const m = t.match(/La vente de (.+?) a été réalisée avec succès/i);
+  if (!m) return null;
+  const tr = t.match(/N° de Transaction[\s|*:]*#?(\d+)/i);
+  return { title: m[1].trim(), tr: tr ? tr[1] : '' };
+}
+function parseVintedTransfer_(text) {
+  const t = plain_(text).replace(/\s+/g, ' ');
+  const a = t.match(/Montant du transfert[\s|*:]*(\d[\d ]*[.,]\d{2})\s*€/i);
+  if (!a) return null;
+  const r = t.match(/Réception estimée du transfert[\s|*:]*(\d{2})\/(\d{2})\/(\d{4})/i);
+  const e = t.match(/Transfert émis le[\s|*:]*(\d{2})\/(\d{2})\/(\d{4})/i);
+  const arrival = r ? r[3] + '-' + r[2] + '-' + r[1] : (e ? e[3] + '-' + e[2] + '-' + e[1] : todayYmd_());
+  return { amount: money_(a[1]), arrival: arrival };
+}
+function soldPool_(db) {
+  const sold = o => o.sellPrice !== '' && o.sellPrice !== null && o.sellPrice !== undefined;
+  return db.items.filter(sold).map(o => ({ o: o, kind: 'item' })).concat(db.cards.filter(sold).map(o => ({ o: o, kind: 'card' })));
+}
+/* Quelles ventes (dans l'ordre où elles ont été finalisées) font exactement le montant du virement ? */
+function subsetSum_(list, amount) {
+  const target = Math.round(amount * 100);
+  const c = list.map(z => Math.round(Number(z.o.sellPrice) * 100));
+  const one = c.findIndex(v => v === target); if (one >= 0) return [list[one]];
+  let s = 0; for (let i = 0; i < c.length; i++) { s += c[i]; if (s === target) return list.slice(0, i + 1); if (s > target) break; }
+  const n = Math.min(c.length, 40), from = {}, prev = {}; from[0] = -1;
+  for (let i = 0; i < n; i++) {
+    Object.keys(from).map(Number).sort((a, b) => b - a).forEach(v => { const w = v + c[i]; if (w <= target && from[w] === undefined) { from[w] = i; prev[w] = v; } });
+    if (from[target] !== undefined) break;
+  }
+  if (from[target] === undefined) return null;
+  const out = []; let v = target; while (v > 0) { out.unshift(list[from[v]]); v = prev[v]; }
+  return out;
+}
+function payWrite_(kind, id, p) {
+  const sh = ss_().getSheetByName(kind === 'card' ? 'Cartes' : 'Items'), r = rowOf_(sh, id);
+  if (r < 0) return false;
+  const c = STEP_COL[kind];
+  if (p.pay !== undefined) sh.getRange(r, c + 1).setValue(p.pay);
+  if (p.paidDate !== undefined) sh.getRange(r, c + 2).setValue(cell_('paidDate', p.paidDate)).setNumberFormat('dd/mm/yyyy');
+  return true;
+}
+/* Étape choisie à la main dans l'app (ou à la création d'un item) */
+function stepWrite_(kind, d) {
+  if (!d || !d.id || !d.step || STEPS.indexOf(d.step) < 0) return;
+  stepCols_();
+  const sh = ss_().getSheetByName(kind === 'card' ? 'Cartes' : 'Items'), r = rowOf_(sh, d.id);
+  if (r < 0) return;
+  const c = STEP_COL[kind];
+  sh.getRange(r, c).setValue(d.step);
+  if (d.step === 'Vendu payé') {
+    sh.getRange(r, c + 1).setValue('Reçu');
+    if (!sh.getRange(r, c + 2).getValue()) sh.getRange(r, c + 2).setValue(cell_('paidDate', d.paidDate || todayYmd_())).setNumberFormat('dd/mm/yyyy');
+  } else if (d.step === 'Vendu') {
+    if (sh.getRange(r, c + 1).getValue() === 'Reçu' || sh.getRange(r, c + 1).getValue() === '') { sh.getRange(r, c + 1).setValue('Attente acheteur'); sh.getRange(r, c + 2).setValue(''); }
+  } else { sh.getRange(r, c + 1, 1, 2).setValues([['', '']]); }
+}
+/* Recalcule l'étape de chaque ligne d'après les ventes, les paiements et l'onglet « Commandes bot ». */
+function refreshSteps_() {
+  stepCols_();
+  const db = loadAll_(), today = todayYmd_();
+  const byItem = {};
+  db.cmds.forEach(c => String(c.itemId || '').split(/\s*,\s*/).filter(Boolean).forEach(id => { (byItem[id] = byItem[id] || []).push(c); }));
+  const rank = { 'Achat': 0, 'Confirmé': 1, 'Expédié': 2, 'Livré': 3 };
+  const fix = (kind, list) => {
+    const sh = ss_().getSheetByName(kind === 'card' ? 'Cartes' : 'Items'); const col = STEP_COL[kind];
+    const n = sh.getLastRow() - 1; if (n < 1) return;
+    const ids = sh.getRange(2, 1, n, 1).getValues().map(r => String(r[0]));
+    list.forEach(o => {
+      const sold = o.sellPrice !== '' && o.sellPrice !== null && o.sellPrice !== undefined;
+      let step = o.step, pay = o.pay;
+      if (sold) {
+        if (o.paidDate && o.paidDate <= today) { step = 'Vendu payé'; pay = 'Reçu'; }
+        else if (o.step === 'Vendu payé' && !o.paidDate) { step = 'Vendu payé'; pay = 'Reçu'; }
+        else if (!pay && o.sellDate && (new Date(today) - new Date(o.sellDate)) > 30 * 864e5) { step = 'Vendu payé'; pay = 'Reçu'; }
+        else { step = 'Vendu'; if (!pay || pay === 'Reçu') pay = 'Attente acheteur'; }
+      } else {
+        const cs = (byItem[o.id] || []).filter(c => c.status !== 'Annulée');
+        if (cs.length) step = cs.map(c => CMD2STEP[c.status] || 'Achat').sort((a, b) => rank[a] - rank[b])[0];
+        else if (!step || step === 'Vendu' || step === 'Vendu payé') step = 'Livré';
+        pay = '';
+      }
+      if (step !== o.step || pay !== o.pay) {
+        const i = ids.indexOf(o.id); if (i < 0) return;
+        sh.getRange(i + 2, col, 1, 2).setValues([[step, pay]]);
+      }
+    });
+  };
+  fix('item', db.items); fix('card', db.cards);
 }

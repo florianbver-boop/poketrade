@@ -99,7 +99,7 @@ a{color:var(--blue)}
 svg text{fill:var(--mut);font-size:10px}
 .st{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;margin-top:4px}
 .st.c{background:rgba(90,169,255,.15);color:var(--blue)}.st.e{background:rgba(255,173,71,.15);color:#ffad47}.st.l{background:rgba(62,207,142,.15);color:var(--pos)}.st.a{background:rgba(255,107,107,.15);color:var(--neg)}
-.tag.red{color:#fff;background:var(--neg);border-color:var(--neg);font-weight:700}.tag.ship{color:#ffad47;border-color:rgba(255,173,71,.5)}
+.tag.red{color:#fff;background:var(--neg);border-color:var(--neg);font-weight:700}.tag.ship{color:#ffad47;border-color:rgba(255,173,71,.5)}.tag.pend{color:#5aa9ff;border-color:rgba(90,169,255,.5)}
 .item.red{border-color:var(--neg);background:rgba(255,107,107,.08)}
 .hide{display:none!important}
 </style>
@@ -120,7 +120,7 @@ svg text{fill:var(--mut);font-size:10px}
 
 <script>
 /* ---------- Version ---------- */
-const APP_VERSION='5.0';
+const APP_VERSION='5.1';
 const APP_URL='https://florianbver-boop.github.io/poketrade/';
 
 /* ---------- Réglages locaux ---------- */
@@ -368,12 +368,32 @@ function shipState(o){const l=cmdsOf(o).filter(c=>c.status!=='Annulée');if(!l.l
   if(l.some(c=>c.status==='Confirmée'))return'Acheté';if(l.some(c=>c.status==='Expédiée'))return'Expédié';return''}
 const stockTag=(o,sold)=>{if(sold)return'';const s=shipState(o);const c=cmdsOf(o)[0];const warn=c&&/récupérer/i.test(c.notes||'');
   return s?`<span class="tag ship">${s==='Acheté'?'🛒':'🚚'} ${s}${warn?' · ⚠ à récupérer':''}</span>`:`<span class="tag">${c?'📦 Livré · ':''}En stock</span>`};
+/* Étapes : Achat → Confirmé → Expédié → Livré → Vendu → Vendu payé (argent arrivé sur ton compte en banque) */
+const STEPS=['Achat','Confirmé','Expédié','Livré','Vendu','Vendu payé'];
+const CMD2STEP={'Confirmée':'Confirmé','Expédiée':'Expédié','Livrée':'Livré'};
+function stepOf(o){const t=today();
+  if(has(o.sellPrice)){
+    if(o.paidDate)return String(o.paidDate).slice(0,10)<=t?'Vendu payé':'Vendu';
+    if(o.pay==='Reçu'||o.step==='Vendu payé')return'Vendu payé';
+    if(!o.pay&&!o.step){const d=D(o.sellDate);if(!d||(new Date()-d)>30*864e5)return'Vendu payé'}
+    return'Vendu'}
+  const l=cmdsOf(o).filter(c=>c.status!=='Annulée');
+  if(l.length){const r={'Achat':0,'Confirmé':1,'Expédié':2,'Livré':3};return l.map(c=>CMD2STEP[c.status]||'Achat').sort((a,b)=>r[a]-r[b])[0]}
+  if(o.step&&STEPS.indexOf(o.step)>=0&&STEPS.indexOf(o.step)<4)return o.step;
+  return'Livré'}
+function payOf(o){if(stepOf(o)==='Vendu payé')return'paid';const p=String(o.pay||'');if(/litige/i.test(p))return'litige';if(/porte/i.test(p))return'wallet';if(/virement/i.test(p))return'virement';return'acheteur'}
+const PAYL={acheteur:'⏳ chez l’acheteur',wallet:'💰 porte-monnaie Vinted',virement:'🏦 virement en cours',litige:'⚠ litige (paiement bloqué)'};
+function stepTag(o){const s=stepOf(o);const c=cmdsOf(o)[0];const warn=c&&/récupérer/i.test(c.notes||'');
+  if(s==='Vendu payé')return`<span class="tag sold">✅ Vendu payé</span>`;
+  if(s==='Vendu'){const p=payOf(o);const t=p==='virement'&&o.paidDate?'🏦 virement → '+fdate(o.paidDate).slice(0,5):PAYL[p];return`<span class="tag ${p==='litige'?'red':'pend'}">Vendu · ${t}</span>`}
+  const ic={'Achat':'🛒','Confirmé':'🧾','Expédié':'🚚','Livré':'📦'};
+  return`<span class="tag ${s==='Livré'?'':'ship'}">${ic[s]} ${s}${s==='Livré'?' · en stock':''}${warn&&s!=='Livré'?' · ⚠ à récupérer':''}</span>`}
 const infoLine=o=>o.info?`<small class="mut">${esc(o.info)}</small>`:'';
 function row(c){
   const k=calc(c);
   const right=k.sold?`<b class="${sgn(k.profit)}">${k.profit>=0?'+':''}${eur(k.profit)}</b><span class="mut">vendue ${eur(num(c.sellPrice))}</span>`:`<b>${eur(k.cost)}</b><span class="mut">coût</span>`;
   return`<div class="item${missing(c).length?' red':''}" data-act="edit" data-id="${esc(c.id)}">${thumbHtml(c.id,'🃏')}
-    <div class="meta"><b>${esc(c.name||'Sans nom')}</b><small>${esc([c.number,c.set,c.lang].filter(Boolean).join(' · '))}</small>${gradeBadge(c)}${k.sold?'<span class="tag sold">Vendue</span>':''}${missTags(c)}</div>
+    <div class="meta"><b>${esc(c.name||'Sans nom')}</b><small>${esc([c.number,c.set,c.lang].filter(Boolean).join(' · '))}</small>${gradeBadge(c)}${stepTag(c)}${missTags(c)}</div>
     <div class="nums">${right}</div></div>`;
 }
 
@@ -400,7 +420,7 @@ function itemRow(i){
   const k=calcI(i);const q=num(i.qty)||1;
   const right=k.sold?`<b class="${sgn(k.profit)}">${k.profit>=0?'+':''}${eur(k.profit)}</b><span class="mut">vendu ${eur(num(i.sellPrice))}</span>`:`<b>${eur(k.cost)}</b><span class="mut">coût</span>`;
   return`<div class="item${missing(i).length?' red':''}" data-act="editItem" data-id="${esc(i.id)}">${thumbHtml(i.id,'📦',i.photo)}
-    <div class="meta"><b>${esc(i.name||'Sans nom')}${q>1?` <span class="mut">×${q}</span>`:''}</b><small>${esc([i.set,i.lang].filter(Boolean).join(' · '))}</small><span class="gr raw">${esc(i.cat||'Item')}</span>${k.sold?'<span class="tag sold">✅ Vendu</span>':stockTag(i,false)}${missTags(i)}${infoLine(i)}</div>
+    <div class="meta"><b>${esc(i.name||'Sans nom')}${q>1?` <span class="mut">×${q}</span>`:''}</b><small>${esc([i.set,i.lang].filter(Boolean).join(' · '))}</small><span class="gr raw">${esc(i.cat||'Item')}</span>${stepTag(i)}${missTags(i)}${infoLine(i)}</div>
     <div class="nums">${right}</div></div>`;
 }
 
@@ -454,6 +474,9 @@ async function saveAny(kind){
   if(busy)return;const o=kind==='item'?readI():read();
   if(has(o.sellPrice)&&!o.sellDate)o.sellDate=today();
   if(!has(o.sellPrice))o.sellDate='';
+  if(has(o.sellPrice)&&STEPS.indexOf(o.step)<4)o.step='Vendu';
+  if(!has(o.sellPrice)&&STEPS.indexOf(o.step)>3)o.step='Livré';
+  if(editId){const prev=(kind==='item'?data.items:data.cartes).find(x=>String(x.id)===String(editId));if(prev&&stepOf(prev)===o.step)delete o.step}
   if(kind==='card')o.type='Carte';
   o.id=editId||uid();
   const b=$('#saveBtn');busy=true;b.disabled=true;b.textContent='Enregistrement…';
@@ -474,6 +497,8 @@ async function saveAny(kind){
 }
 
 /* ---------- Formulaire carte ---------- */
+const stepField=v=>{const s=stepOf(v);const p=has(v.sellPrice)&&s==='Vendu'?payOf(v):'';
+  return`<label>Étape<select name="step">${opts(STEPS,s)}</select></label>${p?`<p class="hint" style="margin-top:-4px">Paiement : ${PAYL[p]}${p==='virement'&&v.paidDate?' — arrivée prévue le '+fdate(v.paidDate):''}. Mis à jour par les mails Vinted ; choisis « Vendu payé » quand l’argent est sur ton compte.</p>`:''}`};
 const opts=(arr,v)=>arr.map(x=>`<option ${String(v)===x?'selected':''}>${x}</option>`).join('');
 function renderForm(){
   const c=editId?data.cartes.find(x=>String(x.id)===String(editId)):null;
@@ -492,6 +517,7 @@ function renderForm(){
       <div class="row"><label>Prix d'achat (€)<input name="buyPrice" inputmode="decimal" value="${esc(v.buyPrice)}" placeholder="0"></label>
         <label>Coût gradation (€)<input name="gradeCost" inputmode="decimal" value="${esc(v.gradeCost)}" placeholder="0"></label></div>
       <label>Prix de vente (€) <span class="mut">— vide si pas encore vendue</span><input name="sellPrice" inputmode="decimal" value="${esc(v.sellPrice)}"></label>
+      ${stepField(v)}
       <div class="calc" id="live"></div>
       <details style="margin-top:10px"><summary>Plus de détails (dates, langue)</summary>
         <div class="row"><label>Acheté le<input type="date" name="buyDate" value="${esc(v.buyDate)}"></label><label>Vendu le<input type="date" name="sellDate" value="${esc(v.sellDate)}"></label></div>
@@ -530,6 +556,7 @@ function renderItemForm(){
     <div class="card">
       <label>Prix d'achat (€) <span class="mut">— pour UN exemplaire</span><input name="buyPrice" inputmode="decimal" value="${esc(v.buyPrice)}" placeholder="0"></label>
       <label>Prix de vente (€) <span class="mut">— vide si pas encore vendu</span><input name="sellPrice" inputmode="decimal" value="${esc(v.sellPrice)}"></label>
+      ${stepField(v)}
       <div class="calc" id="live"></div>
       <details style="margin-top:10px"><summary>Dates</summary>
         <div class="row"><label>Acheté le<input type="date" name="buyDate" value="${esc(v.buyDate)}"></label><label>Vendu le<input type="date" name="sellDate" value="${esc(v.sellDate)}"></label></div>
@@ -629,7 +656,7 @@ function recentBuys(){
   return`<h3 style="display:flex;justify-content:space-between"><span>🛒 Derniers achats</span>${list.length>6?`<button class="chip" data-act="recentAll" style="margin:0;padding:3px 10px">${recentAll?'Moins':'Voir plus'}</button>`:''}</h3>
   ${show.map(x=>{const o=x.o,item=x.kind==='item',q=num(o.qty)||1;
     return`<div class="item${missing(o).length?' red':''}" data-act="${item?'editItem':'edit'}" data-id="${esc(o.id)}">${thumbHtml(o.id,item?'📦':'🃏',o.photo)}
-      <div class="meta"><b>${esc(o.name||'Sans nom')}${item&&q>1?` <span class="mut">×${q}</span>`:''}</b><small>${fdate(o.buyDate)} · ${esc(item?(o.cat||'Item'):(gradeTxt(o)||'Raw'))}</small>${x.k.sold?'<span class="tag sold">Vendu</span>':stockTag(o,false)}${missTags(o)}</div>
+      <div class="meta"><b>${esc(o.name||'Sans nom')}${item&&q>1?` <span class="mut">×${q}</span>`:''}</b><small>${fdate(o.buyDate)} · ${esc(item?(o.cat||'Item'):(gradeTxt(o)||'Raw'))}</small>${stepTag(o)}${missTags(o)}</div>
       <div class="nums"><b>${eur(x.k.cost)}</b><span class="mut">${x.k.sold?`vendu ${eur(num(o.sellPrice))}`:'coût'}</span></div></div>`}).join('')}`;
 }
 let recentAll=false;
@@ -684,17 +711,25 @@ function stockAt(d){const end=new Date(d.getTime()+86399000);return allObjects()
 function dueNext(f,days){const now=new Date(),lim=new Date(now.getTime()+days*864e5);const start=D(f.start);if(!start)return 0;const end=D(f.end);if(end&&end<now)return 0;const amt=num(f.amount);
   if(f.freq==='Ponctuel')return start>now&&start<=lim?amt:0;
   const step=f.freq==='Annuel'?12:1;for(let k=0;k<1200;k+=step){const d=addMonths(start,k);if(d>lim)break;if(d>now&&(!end||d<=end))return amt}return 0}
-function flowBetween(a,b){const lo=new Date(a.getTime()+86400000),hi=new Date(b.getTime()+86399000);const t=totals(lo,hi);return{ventes:t.ventes,achats:t.achats,grad:t.grad,frais:t.frais,net:t.ventes-t.achats-t.grad-t.frais}}
+/* Date où l'argent d'une vente arrive sur ton compte en banque (null tant que ce n'est pas « Vendu payé ») */
+const cashIn=o=>stepOf(o)==='Vendu payé'?(o.paidDate||o.sellDate||o.buyDate||null):null;
+function flowBetween(a,b){const lo=new Date(a.getTime()+86400000),hi=new Date(b.getTime()+86399000);const t=totals(lo,hi);
+  const ventes=allObjects().filter(x=>x.k.sold&&inR(cashIn(x.o),lo,hi)).reduce((s,x)=>s+num(x.o.sellPrice),0);
+  return{ventes,achats:t.achats,grad:t.grad,frais:t.frais,net:ventes-t.achats-t.grad-t.frais}}
+function pendingPay(){const l=allObjects().filter(x=>x.k.sold&&stepOf(x.o)==='Vendu');const g={acheteur:[],wallet:[],virement:[],litige:[]};l.forEach(x=>g[payOf(x.o)].push(x));
+  const sum=a=>a.reduce((s,x)=>s+num(x.o.sellPrice),0);return{l,g,sum,total:sum(l),n:l.length}}
+function stockSplit(){const st=allObjects().filter(x=>!x.k.sold);const liv=st.filter(x=>stepOf(x.o)==='Livré'),route=st.filter(x=>stepOf(x.o)!=='Livré');const c=a=>a.reduce((s,x)=>s+x.k.cost,0);return{liv,route,vLiv:c(liv),vRoute:c(route)}}
 async function flushTreso(){const pend=TPENDING();if(!pend.length||!tresoOk())return;
   for(const s of pend){try{await sheetPost('saveTreso',{data:s});setTPending(TPENDING().filter(x=>x.id!==s.id))}catch(e){return}}}
 function tresoSummary(){
   const S=snaps();const last=S[S.length-1];const t=totals();
   const reserve=data.frais.reduce((s,f)=>s+dueNext(f,30),0);
   const releve=last?num(last.amount):0;
-  /* Solde estimé aujourd'hui = dernier relevé + ventes − achats − gradation − frais enregistrés depuis */
+  /* Solde estimé aujourd'hui = dernier relevé + ventes ENCAISSÉES (Vendu payé) − achats − gradation − frais enregistrés depuis */
   const since=last?flowBetween(D(last.snapDate),new Date()):null;
   const solde=last?releve+since.net:0;
-  return{S,last,releve,since,stock:t.stock,nbStock:t.nbStock,reserve,solde,dispo:last?Math.max(0,solde-reserve):0,patri:solde+t.stock};
+  const pend=pendingPay(),split=stockSplit();
+  return{S,last,releve,since,stock:t.stock,nbStock:t.nbStock,reserve,solde,pend,split,reel:solde+pend.total,dispo:last?Math.max(0,solde-reserve):0,patri:solde+pend.total+t.stock};
 }
 function tresoChart(S){
   if(S.length<2)return'<div class="empty" style="padding:14px">Le graphique apparaît à partir de 2 relevés.</div>';
@@ -711,10 +746,13 @@ function tresoChart(S){
 function tresoCard(){const s=tresoSummary();
   return`<div class="card" data-act="goTreso" style="cursor:pointer">
     <h3 style="margin-top:0;display:flex;justify-content:space-between"><span>💰 Trésorerie Revolut</span><span class="mut">›</span></h3>
-    ${s.last?`<div class="row" style="gap:8px"><div><small class="mut">Solde estimé aujourd’hui</small><br><b style="font-size:20px">${eur(s.solde)}</b></div><div><small class="mut">Argent dehors (stock)</small><br><b style="font-size:20px">${eur(s.stock)}</b></div><div><small class="mut">À investir</small><br><b style="font-size:20px" class="pos">${eur(s.dispo)}</b></div></div>
-      <p class="hint">Relevé du ${fdate(s.last.snapDate)} : ${eur(s.releve)}${s.since&&Math.abs(s.since.net)>0.004?` · depuis : +${eur(s.since.ventes)} ventes, −${eur(s.since.achats+s.since.grad)} achats${s.since.frais?`, −${eur(s.since.frais)} frais`:''}`:''}. Touche pour saisir un nouveau relevé.</p>`
+    ${s.last?`<div class="row" style="gap:8px"><div><small class="mut">Solde estimé aujourd’hui</small><br><b style="font-size:20px">${eur(s.solde)}</b></div><div><small class="mut">En attente de paiement</small><br><b style="font-size:20px;color:#5aa9ff">${eur(s.pend.total)}</b></div><div><small class="mut">Argent dehors (stock)</small><br><b style="font-size:20px">${eur(s.stock)}</b></div><div><small class="mut">À investir</small><br><b style="font-size:20px" class="pos">${eur(s.dispo)}</b></div></div>
+      <p class="hint">Relevé du ${fdate(s.last.snapDate)} : ${eur(s.releve)}${s.since&&Math.abs(s.since.net)>0.004?` · depuis : +${eur(s.since.ventes)} encaissés, −${eur(s.since.achats+s.since.grad)} achats${s.since.frais?`, −${eur(s.since.frais)} frais`:''}`:''}. Touche pour saisir un nouveau relevé.</p>`
       :'<p class="mut" style="margin:0">Saisis le solde de ton compte Revolut pour suivre ta trésorerie, l’argent immobilisé dans le stock et ce qui reste à investir.</p>'}
   </div>`}
+function pendBlock(P){if(!P.n)return'';
+  const sec=k=>P.g[k].length?`<div class="drow"><div class="l"><b>${PAYL[k]}</b><small>${P.g[k].map(x=>esc(x.o.name)+' '+eur(num(x.o.sellPrice))+(k==='virement'&&x.o.paidDate?' (→ '+fdate(x.o.paidDate).slice(0,5)+')':'')).join(' · ')}</small></div><span class="a ${k==='litige'?'neg':''}">${eur(P.sum(P.g[k]))}</span></div>`:'';
+  return`<h3>En attente de paiement</h3><div class="card" style="padding:4px 10px">${['acheteur','wallet','virement','litige'].map(sec).join('')}</div>`}
 function renderTreso(){
   const s=tresoSummary();const S=s.S;const prev=S[S.length-2];
   const t30=new Date();const flow=s.last&&prev?flowBetween(D(prev.snapDate),D(s.last.snapDate)):null;
@@ -728,13 +766,17 @@ function renderTreso(){
     <button class="btn pri big" id="tBtn">Enregistrer le solde</button>
   </form>
   ${s.last?`<div class="kpis" style="margin-bottom:12px">
-    <div class="kpi hero"><small>Solde Revolut estimé aujourd’hui</small><b>${eur(s.solde)}</b><small>Relevé du ${fdate(s.last.snapDate)} : ${eur(s.releve)} ${s.since.net>=0?'+':'−'} ${eur(Math.abs(s.since.net))} (ventes ${eur(s.since.ventes)} − achats ${eur(s.since.achats+s.since.grad)} − frais ${eur(s.since.frais)} enregistrés depuis)</small>${delta!==null?`<small class="${sgn(delta)}">Relevés : ${delta>=0?'+':''}${eur(delta)} entre le ${fdate(prev.snapDate)} et le ${fdate(s.last.snapDate)}</small>`:''}</div>
-    <div class="kpi" data-act="detail" data-k="stock"><small>Argent dehors (stock au prix de revient, ${s.nbStock})</small><b>${eur(s.stock)}</b></div>
-    <div class="kpi"><small>Patrimoine (solde + stock)</small><b>${eur(s.patri)}</b></div>
+    <div class="kpi hero"><small>Solde Revolut estimé aujourd’hui</small><b>${eur(s.solde)}</b><small>Relevé du ${fdate(s.last.snapDate)} : ${eur(s.releve)} ${s.since.net>=0?'+':'−'} ${eur(Math.abs(s.since.net))} (ventes encaissées ${eur(s.since.ventes)} − achats ${eur(s.since.achats+s.since.grad)} − frais ${eur(s.since.frais)} enregistrés depuis)</small>${delta!==null?`<small class="${sgn(delta)}">Relevés : ${delta>=0?'+':''}${eur(delta)} entre le ${fdate(prev.snapDate)} et le ${fdate(s.last.snapDate)}</small>`:''}</div>
+    <div class="kpi"><small>En attente de paiement (${s.pend.n} ventes)</small><b style="color:#5aa9ff">${eur(s.pend.total)}</b></div>
+    <div class="kpi"><small>Solde réel (Revolut + en attente)</small><b>${eur(s.reel)}</b></div>
+    <div class="kpi" data-act="detail" data-k="stock"><small>Stock livré, prêt à vendre (${s.split.liv.length})</small><b>${eur(s.split.vLiv)}</b></div>
+    <div class="kpi"><small>En route : acheté, pas encore reçu (${s.split.route.length})</small><b>${eur(s.split.vRoute)}</b></div>
+    <div class="kpi"><small>Patrimoine (solde + en attente + stock)</small><b>${eur(s.patri)}</b></div>
     <div class="kpi"><small>Réserve frais (30 prochains jours)</small><b class="neg">−${eur(s.reserve)}</b></div>
     <div class="kpi"><small>Disponible à investir</small><b class="pos">${eur(s.dispo)}</b></div>
   </div>
-  <p class="hint">Argent dehors = ce que tu as payé (achat + gradation) pour les cartes et items pas encore vendus. Disponible à investir = solde − abonnements à payer dans les 30 jours (bot, cookgroup, proxies…).</p>
+  ${pendBlock(s.pend)}
+  <p class="hint">En attente de paiement = articles vendus dont l’argent n’est pas encore sur ton compte : chez l’acheteur, sur ton porte-monnaie Vinted ou en virement vers ta banque. Argent dehors = ce que tu as payé (achat + gradation) pour les cartes et items pas encore vendus. Disponible à investir = solde − abonnements à payer dans les 30 jours (bot, cookgroup, proxies…).</p>
   ${flow?`<h3>Entre tes 2 derniers relevés</h3><div class="card"><div class="calc">
     <span>Variation réelle du solde</span><b class="${sgn(delta)}">${delta>=0?'+':''}${eur(delta)}</b>
     <span class="mut">Ventes enregistrées</span><span>+${eur(flow.ventes)}</span>
